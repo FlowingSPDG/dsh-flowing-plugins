@@ -108,17 +108,18 @@ function ConcentricRings({
   )
 }
 
-/** One window's reading, toned independently of its sibling. */
-function Reading({
-  label,
-  item,
-}: {
-  label: string
-  item: WindowView
-}): React.JSX.Element {
+/**
+ * One window's reading, toned independently of its sibling.
+ *
+ * The concentric style names its windows with position alone (outer = 5h,
+ * inner = week), exactly like the reference pill: the unit words live in the
+ * aria label and the panel, not in the dock row where several chips compete
+ * for width.
+ */
+function Reading({ item }: { item: WindowView }): React.JSX.Element {
   return (
     <span className="ogq-reading" data-tone={item.tone}>
-      {label} {String(Math.round(item.percent))}%
+      {String(Math.round(item.percent))}%
     </span>
   )
 }
@@ -185,17 +186,15 @@ export function UsageChip({
   const monthly = view.windows.find((window) => window.key === 'monthly')
   const rings = view.state === 'ok' && rolling !== undefined && weekly !== undefined
 
-  // Badge priority: a watched model is free right now > new free models >
-  // the current free-model count, so the free windows stay visible without
-  // opening the panel.
+  // The dock row is tighter than the card. Only a free window that matters
+  // right now earns a badge there: a watched model that is free, or new
+  // arrivals since the last look. The full count stays in the panel header.
   const watchedFree = freeView.watched.some((model) => model.free)
-  const badgeText = watchedFree
+  const freeAlert = watchedFree
     ? t('free.badge')
     : freeView.newIds.size > 0
       ? `+${String(freeView.newIds.size)}`
-      : freeView.models.length > 0
-        ? String(freeView.models.length)
-        : null
+      : null
 
   return (
     <React.Fragment>
@@ -217,21 +216,32 @@ export function UsageChip({
         <span className="ogq-label">
           {rings ? (
             <>
-              <Reading label={t('usage.rollingShort')} item={rolling} />
+              <Reading item={rolling} />
               <span className="ogq-sep">{'/'}</span>
-              <Reading label={t('usage.weeklyShort')} item={weekly} />
+              <Reading item={weekly} />
             </>
           ) : (
-            <span className="ogq-state-label">{view.compactLabel}</span>
+            <span className="ogq-state-label">{view.label}</span>
           )}
         </span>
         {view.monthlyAlert && monthly !== undefined ? (
-          <span className="ogq-month-alert" data-tone={monthly.tone}>
-            · {t('usage.monthlyShort')} {String(Math.round(monthly.percent))}%
+          <span
+            className="ogq-month-alert"
+            data-tone={monthly.tone}
+            title={`${t('usage.monthly')} ${String(Math.round(monthly.percent))}%`}
+          >
+            {t('usage.monthlyShort')}
+            {String(Math.round(monthly.percent))}%
           </span>
         ) : null}
-        {view.stale ? <span className="ogq-stale">· {t('usage.staleShort')}</span> : null}
-        {badgeText !== null ? <span className="ogq-free-badge">{badgeText}</span> : null}
+        {view.stale ? (
+          <span className="ogq-stale" title={t('usage.staleShort')}>
+            {t('usage.staleShort')}
+          </span>
+        ) : null}
+        {!view.monthlyAlert && !view.stale && freeAlert !== null ? (
+          <span className="ogq-free-badge">{freeAlert}</span>
+        ) : null}
       </button>
       {panel.open && panel.placement !== null
         ? createPortal(

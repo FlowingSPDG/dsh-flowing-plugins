@@ -81,7 +81,7 @@ vocabulary, not the console that hosts them.
 | Reference pattern | Change in `opencode-go-quota` |
 |---|---|
 | Concentric 5h/week arcs | The chip draws an 18px outer/inner ring pair from the live window percentages (`src/client/ring.ts`, `chip.tsx`). |
-| Compact reading | The chip shows `5h N% / week N%`; the long three-window label moves to `aria-label` / `title`. |
+| Compact reading | The chip shows the two percentages (`N% / N%`) and lets the rings name their windows; the long three-window label moves to `aria-label` / `title`. |
 | Monthly alert | A `· month N%` suffix appears only at 80% or above (or when the endpoint marks the month `rate-limited`), and the panel header repeats it. |
 | Threshold tones | `toneOf` now shares `WARN_PERCENT` / `LIMIT_PERCENT` with the monthly alert; a `rate-limited` window is an error even at a low percentage; readings, bars, and arcs use the same tones. |
 | Compact popover | The card is 352px, each window is one metadata line plus a 6px full-width bar, and the reading time / refresh action moved to a footer. |
@@ -120,7 +120,8 @@ windows, while the monthly window stays out of the dock row until it matters.
 
 - `ring.test.ts` covers clamping, the zero arc, the minimum visible cap, and a
   full circle.
-- `describe.test.ts` covers the compact label, the monthly threshold, per-window
-  tones, stale readings, and the unconfigured / failed states.
+- `describe.test.ts` covers the full label, the two live percentages, the
+  monthly threshold, per-window tones, stale readings, and the unconfigured /
+  failed states.
 - The package's Host and browser halves are rebuilt into `dist/` and loaded by
   the workspace smoke test.

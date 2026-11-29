@@ -41,8 +41,6 @@ export interface UsageView {
   state: 'loading' | 'unconfigured' | 'error' | 'ok'
   /** Full chip label, every window included; also the chip's accessible name. */
   label: string
-  /** Compact chip label: the two live windows (or the state wording). */
-  compactLabel: string
   /** Panel title. */
   headline: string
   /** Chip tone; `error` at a spent window or a failed read, `warn` near a limit. */
@@ -110,21 +108,21 @@ export function toneOf(percent: number): Tone {
  * Fold one wire usage snapshot into the chip's label, tone, and panel content.
  *
  * The full label keeps all three windows for the chip's accessible name and
- * tooltip; the compact label is what the composer row shows, with the monthly
- * window called out separately only once it crosses {@link WARN_PERCENT}. The
- * reading time moves to the panel footer, so `notes` carries setup guidance
- * only.
+ * tooltip. The dock row shows only the two live percentages because the
+ * concentric rings name their windows by position (outer 5h, inner week); the
+ * monthly window is called out separately only once it crosses
+ * {@link WARN_PERCENT}. The reading time moves to the panel footer, so `notes`
+ * carries setup guidance only.
  *
  * @param snapshot - the Host half's usage answer.
  * @param t - namespace translate function.
- * @returns display parts: state, labels, windows, alert, warning, and tone.
+ * @returns display parts: state, label, windows, alert, warning, and tone.
  */
 export function describeUsage(snapshot: UsageSnapshot | null, t: TranslateFn): UsageView {
   if (snapshot === null) {
     return {
       state: 'loading',
       label: t('usage.loading'),
-      compactLabel: t('usage.loading'),
       headline: t('usage.title'),
       tone: 'muted',
       windows: [],
@@ -145,7 +143,6 @@ export function describeUsage(snapshot: UsageSnapshot | null, t: TranslateFn): U
     return {
       state: 'unconfigured',
       label: t('usage.unconfigured'),
-      compactLabel: t('usage.unconfigured'),
       headline: t('usage.titleUnconfigured'),
       tone: 'muted',
       windows: [],
@@ -161,7 +158,6 @@ export function describeUsage(snapshot: UsageSnapshot | null, t: TranslateFn): U
     return {
       state: 'error',
       label: t('usage.error'),
-      compactLabel: t('usage.error'),
       headline: t('usage.titleError'),
       tone: 'error',
       windows: [],
@@ -198,10 +194,6 @@ export function describeUsage(snapshot: UsageSnapshot | null, t: TranslateFn): U
   return {
     state: 'ok',
     label: snapshot.stale ? t('usage.stale', { label: fullLabel }) : fullLabel,
-    compactLabel: t('usage.labelCompact', {
-      rolling: String(Math.round(rolling)),
-      weekly: String(Math.round(weekly)),
-    }),
     headline: t('usage.title'),
     tone: snapshot.stale ? 'warn' : toneOf(worst),
     windows,

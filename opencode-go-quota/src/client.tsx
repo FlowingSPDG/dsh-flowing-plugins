@@ -54,9 +54,6 @@ const ja = {
   'usage.error': 'OpenCode 取得失敗',
   'usage.stale': 'OpenCode {label} (更新失敗)',
   'usage.label': '5h {rolling}% / 週 {weekly}% / 月 {monthly}%',
-  'usage.labelCompact': '5h {rolling}% / 週 {weekly}%',
-  'usage.rollingShort': '5h',
-  'usage.weeklyShort': '週',
   'usage.monthlyShort': '月',
   'usage.staleShort': '更新失敗',
   'usage.refresh': '更新',
@@ -129,9 +126,6 @@ const en = {
   'usage.error': 'OpenCode unavailable',
   'usage.stale': 'OpenCode {label} (refresh failed)',
   'usage.label': '5h {rolling}% / wk {weekly}% / mo {monthly}%',
-  'usage.labelCompact': '5h {rolling}% / wk {weekly}%',
-  'usage.rollingShort': '5h',
-  'usage.weeklyShort': 'wk',
   'usage.monthlyShort': 'mo',
   'usage.staleShort': 'stale',
   'usage.refresh': 'Refresh',
@@ -210,6 +204,9 @@ const CSS = `
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
+  /* The dock has several chips; without this the row shaves the label instead
+     of the spare space around it, and the weekly reading disappears. */
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 100%;
   padding: 2px 8px;
@@ -259,7 +256,7 @@ const CSS = `
 }
 .ogq-reading[data-tone='warn'] { color: var(--dsw-alias-state-warn-primary); }
 .ogq-reading[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
-.ogq-sep { margin: 0 4px; color: var(--dsw-alias-label-tertiary); }
+.ogq-sep { margin: 0 3px; color: var(--dsw-alias-label-tertiary); }
 .ogq-chip[data-tone='warn'] .ogq-state-label { color: var(--dsw-alias-state-warn-primary); }
 .ogq-chip[data-tone='error'] .ogq-state-label { color: var(--dsw-alias-state-error-primary); }
 .ogq-month-alert {
@@ -288,8 +285,9 @@ const CSS = `
   padding: 10px 16px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-specific-menu);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  /* Opaque layer: the host's menu token is translucent, and a dense quota
+     card cannot afford conversation text bleeding through its bars. */
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
   color: var(--dsw-alias-label-secondary);
