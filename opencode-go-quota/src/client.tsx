@@ -1,14 +1,19 @@
 /**
  * Browser half of the OpenCode Go quota chip.
  *
- * Renders one entry in the composer's dock, beside the context meter. It shows
- * the OpenCode Go usage windows (rolling 5-hour, weekly, monthly), read from
- * this package's Host half over its private Connection RPC channel (the API
- * key never reaches the browser). A click opens a card above the chip with the
- * three usage bars and their reset times, this Session's estimated Go spend,
- * and the limited-time free models the Host watcher currently sees — the
- * watched models' free windows are called out by name, new arrivals since the
- * last look are marked, and opening the panel acknowledges them.
+ * Renders one entry in the composer's dock, beside the context meter. The chip
+ * draws a rolling 5-hour arc outside a weekly arc, then the compact reading
+ * `5h 34% / 週 4%`; the monthly window joins it only once it is near a limit.
+ * All three windows are read from this package's Host half over its private
+ * Connection RPC channel (the API key never reaches the browser).
+ *
+ * A click opens a 352px card above the chip with one metadata line and one
+ * full-width bar per window, a reading-time / refresh footer, this Session's
+ * estimated Go spend, and the limited-time free models the Host watcher
+ * currently sees — the watched models' free windows are called out by name,
+ * new arrivals since the last look are marked, and opening the panel
+ * acknowledges them. The footer's refresh forces both the usage and
+ * free-model reads; a failed read keeps the last figures and marks them stale.
  *
  * OpenCode Go's allowance carries no peak-time schedule, but the published
  * token prices of a few models (the DeepSeek rows and, from December 2026,
@@ -49,6 +54,13 @@ const ja = {
   'usage.error': 'OpenCode 取得失敗',
   'usage.stale': 'OpenCode {label} (更新失敗)',
   'usage.label': '5h {rolling}% / 週 {weekly}% / 月 {monthly}%',
+  'usage.labelCompact': '5h {rolling}% / 週 {weekly}%',
+  'usage.rollingShort': '5h',
+  'usage.weeklyShort': '週',
+  'usage.monthlyShort': '月',
+  'usage.staleShort': '更新失敗',
+  'usage.refresh': '更新',
+  'usage.refreshing': '更新中…',
   'usage.title': 'OpenCode Go 使用量',
   'usage.titleUnconfigured': 'OpenCode Go の使用量は取得できません',
   'usage.titleError': 'OpenCode Go の使用量を取得できませんでした',
@@ -117,6 +129,13 @@ const en = {
   'usage.error': 'OpenCode unavailable',
   'usage.stale': 'OpenCode {label} (refresh failed)',
   'usage.label': '5h {rolling}% / wk {weekly}% / mo {monthly}%',
+  'usage.labelCompact': '5h {rolling}% / wk {weekly}%',
+  'usage.rollingShort': '5h',
+  'usage.weeklyShort': 'wk',
+  'usage.monthlyShort': 'mo',
+  'usage.staleShort': 'stale',
+  'usage.refresh': 'Refresh',
+  'usage.refreshing': 'Refreshing…',
   'usage.title': 'OpenCode Go usage',
   'usage.titleUnconfigured': 'OpenCode Go usage is unavailable',
   'usage.titleError': 'Could not read the OpenCode Go usage',
@@ -182,13 +201,18 @@ const en = {
 
 const CSS = `
 .ogq-chip {
+  /* A track derived from the text color stays legible on the composer's pale
+     light surface, where a surface token would disappear (the reference's
+     --go-track fix). The fallback line above each use covers browsers without
+     color-mix(). */
+  --ogq-track: color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent);
   display: inline-flex;
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-secondary);
   font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
@@ -202,15 +226,50 @@ const CSS = `
   text-align: start;
   cursor: pointer;
 }
-.ogq-chip svg { width: 14px; height: 14px; flex: none; }
+.ogq-chip > svg:not(.ogq-rings) { width: 14px; height: 14px; flex: none; }
+.ogq-rings { width: 18px; height: 18px; flex: none; transform: rotate(-90deg); }
+.ogq-ring-track {
+  fill: none;
+  stroke: var(--dsw-alias-interactive-bg-hover);
+  stroke: var(--ogq-track);
+}
+.ogq-ring-arc {
+  fill: none;
+  stroke-linecap: round;
+  transition: stroke-dashoffset .25s ease, stroke .18s ease;
+}
+.ogq-ring-arc[data-window='rolling'] { stroke: var(--dsw-alias-state-business-primary); }
+.ogq-ring-arc[data-window='weekly'] {
+  stroke: var(--dsw-alias-state-success-primary, var(--dsw-alias-state-business-primary));
+}
+.ogq-ring-arc[data-tone='warn'] { stroke: var(--dsw-alias-state-warn-primary); }
+.ogq-ring-arc[data-tone='error'] { stroke: var(--dsw-alias-state-error-primary); }
 @media (hover: hover) {
   .ogq-chip:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 .ogq-chip:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-.ogq-chip[data-tone='warn'] { color: var(--dsw-alias-state-warn-primary); }
-.ogq-chip[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
-.ogq-chip[data-tone='muted'] { color: var(--dsw-alias-label-secondary); opacity: 0.75; }
-.ogq-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ogq-chip[data-tone='muted'] { opacity: 0.8; }
+.ogq-label {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ogq-reading[data-tone='warn'] { color: var(--dsw-alias-state-warn-primary); }
+.ogq-reading[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
+.ogq-sep { margin: 0 4px; color: var(--dsw-alias-label-tertiary); }
+.ogq-chip[data-tone='warn'] .ogq-state-label { color: var(--dsw-alias-state-warn-primary); }
+.ogq-chip[data-tone='error'] .ogq-state-label { color: var(--dsw-alias-state-error-primary); }
+.ogq-month-alert {
+  flex: none;
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ogq-month-alert[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
+.ogq-stale { flex: none; color: var(--dsw-alias-state-warn-primary); font-size: 11px; }
 .ogq-free-badge {
   flex: none;
   padding: 0 5px;
@@ -222,10 +281,12 @@ const CSS = `
   line-height: 16px;
 }
 .ogq-panel {
+  --ogq-track: color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent);
   position: fixed;
   z-index: 1100;
   box-sizing: border-box;
-  padding: 12px 14px;
+  padding: 10px 16px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
@@ -233,23 +294,80 @@ const CSS = `
   box-shadow: var(--dsw-elevation-prominent);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 1.45;
   overflow-y: auto;
+  overscroll-behavior: contain;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
-.ogq-panel-head { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
-.ogq-panel-head svg { width: 14px; height: 14px; flex: none; color: var(--dsw-alias-label-tertiary); }
+.ogq-panel:focus { outline: none; }
+.ogq-panel:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+.ogq-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+.ogq-panel-head svg { width: 15px; height: 15px; flex: none; color: var(--dsw-alias-label-tertiary); }
 .ogq-panel-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ogq-panel-value { margin-left: auto; font-variant-numeric: tabular-nums; }
-.ogq-window { margin: 8px 0 0; }
-.ogq-window-head { display: flex; align-items: baseline; gap: 6px; }
-.ogq-window-head span:first-child { color: var(--dsw-alias-label-secondary); }
-.ogq-window-reset { margin-left: auto; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
-.ogq-bar { height: 4px; margin: 4px 0 0; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); overflow: hidden; }
-.ogq-bar-fill { height: 100%; border-radius: 999px; background: var(--dsw-alias-state-business-primary); }
-.ogq-bar[data-tone='warn'] .ogq-bar-fill { background: var(--dsw-alias-state-warn-primary); }
-.ogq-bar[data-tone='error'] .ogq-bar-fill { background: var(--dsw-alias-state-error-primary); }
+.ogq-panel-alert {
+  flex: none;
+  margin-left: auto;
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.ogq-panel-alert[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
+.ogq-windows { display: flex; flex-direction: column; margin-top: 2px; }
+.ogq-window { padding: 8px 0; }
+.ogq-window-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 17px; }
+.ogq-window-label { flex: none; color: var(--dsw-alias-label-secondary); }
+.ogq-window-reset {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 15px;
+}
+.ogq-window-percent {
+  flex: none;
+  width: 40px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ogq-window-percent[data-tone='warn'] { color: var(--dsw-alias-state-warn-primary); }
+.ogq-window-percent[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
+.ogq-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 6px;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--ogq-track);
+  overflow: hidden;
+  --ogq-fill: var(--dsw-alias-state-business-primary);
+}
+.ogq-bar::-webkit-progress-bar { background: transparent; border-radius: 999px; }
+.ogq-bar::-webkit-progress-value { background: var(--ogq-fill); border-radius: 999px; }
+.ogq-bar::-moz-progress-bar { background: var(--ogq-fill); border-radius: 999px; }
+.ogq-bar[data-tone='warn'] { --ogq-fill: var(--dsw-alias-state-warn-primary); }
+.ogq-bar[data-tone='error'] { --ogq-fill: var(--dsw-alias-state-error-primary); }
 .ogq-rows {
   display: grid;
   grid-template-columns: minmax(72px, auto) minmax(0, 1fr);
@@ -261,8 +379,48 @@ const CSS = `
 }
 .ogq-rows dt, .ogq-rows dd { min-width: 0; margin: 0; }
 .ogq-rows dd { color: var(--dsw-alias-label-secondary); text-align: right; font-variant-numeric: tabular-nums; }
-.ogq-note { margin: 8px 0 0; color: var(--dsw-alias-label-tertiary); }
-.ogq-session, .ogq-free { margin-top: 12px; padding-top: 10px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.ogq-note { margin: 6px 0 0; color: var(--dsw-alias-label-tertiary); }
+.ogq-warning {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-left: 2px solid var(--dsw-alias-state-warn-primary);
+  border-radius: 0 var(--dsw-radius-sm) var(--dsw-radius-sm) 0;
+  background: var(--dsw-alias-interactive-bg-hover);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.ogq-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 17px;
+}
+.ogq-updated { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ogq-refresh {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: none;
+  color: var(--dsw-alias-state-business-primary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ogq-refresh svg { width: 13px; height: 13px; flex: none; }
+.ogq-refresh:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.ogq-refresh:disabled { opacity: 0.55; cursor: default; }
+.ogq-refresh:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
+.ogq-session, .ogq-free { margin-top: 10px; padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
 .ogq-session-head, .ogq-free-head { display: flex; align-items: baseline; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
 .ogq-rows-plain { margin-top: 6px; padding-top: 0; border-top: 0; }
 .ogq-free-list { margin: 6px 0 0; padding: 0; list-style: none; }
@@ -284,6 +442,14 @@ const CSS = `
 .ogq-history-head { color: var(--dsw-alias-label-tertiary); font-size: 11px; }
 .ogq-history-row .ogq-history-at { margin-left: auto; flex: none; color: var(--dsw-alias-label-tertiary); font-size: 10px; }
 .ogq-history-row[data-kind='removed'] .ogq-history-text { color: var(--dsw-alias-label-tertiary); }
+@media (prefers-reduced-motion: reduce) {
+  .ogq-ring-arc { transition: none; }
+}
+@media (forced-colors: active) {
+  .ogq-rings { forced-color-adjust: none; }
+  .ogq-ring-track { stroke: CanvasText; opacity: 0.25; }
+  .ogq-ring-arc { stroke: Highlight; }
+}
 `
 
 /**

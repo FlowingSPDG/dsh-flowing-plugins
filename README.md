@@ -126,8 +126,9 @@ network, no configuration.
 
 One chip for [OpenCode Go](https://opencode.ai/docs/console/go/):
 
-- **Usage** — `5h 34% / 週 4% / 月 2%` from `GET …/zen/go/v1/usage`, one bar per
-  window with its reset time in local clock.
+- **Usage** — concentric 5-hour / weekly rings plus `5h 34% / 週 4%` from
+  `GET …/zen/go/v1/usage`; the monthly window joins the reading only from 80%,
+  and the card keeps one reset time and one full-width bar per window.
 - **Session spend** — this Session's Go-only requests, tokens, models and
   estimated USD, with the published time multipliers and long-context tiers;
   free models are tagged `無料` / `free`.
@@ -143,6 +144,17 @@ One chip for [OpenCode Go](https://opencode.ai/docs/console/go/):
     watchModels: [glm-5.3-flash]
     # also: baseUrl, refreshSeconds (60+), freeRefreshSeconds (300+), prices
 ```
+
+The card opens at 352px with the reading time and a **Refresh** action in its
+footer; a failed read keeps the last figures and marks them stale. The chip's
+arcs, bars, and readings share the 80% / 100% tone thresholds (a gateway
+`rate-limited` window reads as an error even below 100%), and every track
+mixes 18% of the primary text colour into the surface so a 1% fill stays visible
+in the light theme. The composer vocabulary — concentric rings, the compact
+two-window reading, the monthly alert, and the footer — follows the UI work in
+[`Duskriver/dsh-opencode-go`](https://github.com/Duskriver/dsh-opencode-go); see
+[the adoption notes](docs/opencode-go-ui-adoption.md) for what was taken and what
+would need a settings surface instead.
 
 The key stays in the Host; three exact routes sit below `/api`: `usage`,
 `session?sessionId=…`, `free?ack=1`. The allowance has no peak schedule — only
