@@ -427,10 +427,16 @@ window.__ModuleLoader__.load({
 		*/
 		function useSessionUsage(readUsage, sessionId, active) {
 			const [snapshot, setSnapshot] = react.useState(null);
+			const loadedSession = react.useRef(null);
 			react.useEffect(() => {
-				if (!active || typeof readUsage !== "function" || typeof sessionId !== "string" || sessionId === "") {
+				if (typeof readUsage !== "function" || typeof sessionId !== "string" || sessionId === "") {
+					loadedSession.current = null;
 					setSnapshot(null);
 					return;
+				}
+				if (loadedSession.current !== sessionId) {
+					loadedSession.current = sessionId;
+					setSnapshot(null);
 				}
 				let cancelled = false;
 				let timer = null;
@@ -451,7 +457,7 @@ window.__ModuleLoader__.load({
 							};
 						});
 					}).then(() => {
-						if (!cancelled) timer = setTimeout(poll, SESSION_POLL_MS);
+						if (!cancelled && active) timer = setTimeout(poll, SESSION_POLL_MS);
 					});
 				};
 				poll();
@@ -940,6 +946,9 @@ window.__ModuleLoader__.load({
   line-height: 1.45;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* A scrollbar appearing after the Session read lands must not reflow the
+     card's content width. */
+  scrollbar-gutter: stable;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
@@ -1002,7 +1011,15 @@ window.__ModuleLoader__.load({
 .oq-rows dt, .oq-rows dd { min-width: 0; margin: 0; }
 .oq-rows dd { color: var(--dsw-alias-label-secondary); text-align: right; font-variant-numeric: tabular-nums; }
 .oq-note { margin: 8px 0 0; color: var(--dsw-alias-label-tertiary); }
-.oq-session { margin-top: 10px; padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.oq-session {
+  box-sizing: border-box;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+/* The Session read arrives after the card opens. Reserve the block's loaded
+   height while it is loading so the card does not grow under the pointer. */
+.oq-session[data-ollama-session='loading'] { min-height: 260px; }
 .oq-session-head { display: flex; align-items: baseline; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
 .oq-rows-plain { margin-top: 6px; padding-top: 0; border-top: 0; }
 `;

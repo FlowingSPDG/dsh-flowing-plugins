@@ -101,7 +101,7 @@ The same principles were applied where each plugin had a matching surface:
 
 | Plugin | Change |
 |---|---|
-| `ollama-quota` | The chip keeps only the remaining credit (the allowance moves to the 352px card and its title), stops shrinking in the dock, gets the opaque card, a reading-time / **Refresh** footer, the contrast-safe credit track, and the same focus / Escape handling. |
+| `ollama-quota` | The chip keeps only the remaining credit (the allowance moves to the 352px card and its title), stops shrinking in the dock, gets the opaque card, a reading-time / **Refresh** footer, the contrast-safe credit track, and the same focus / Escape handling. The Session read is prefetched, kept across re-opens, and its loading footprint is reserved so the card no longer grows after opening. |
 | `ollama-offpeak` | The chip stops shrinking, the card is 352px and opaque with focus / Escape handling, and it now stays open while the transcript scrolls (the old code dismissed it on scroll). |
 | `model-favorites` | The picker renders on the opaque layer so the conversation cannot show through its rows; the existing search focus, Escape restore, and keyboard navigation were left as they were. |
 | `provider-visibility` | Audited. Its labels and turn routes are non-interactive inline text with no card and no reading to refresh, so the only adopted piece is contrast: the route chips' 6%-white hairline became the 12% divider so the post-turn route stays visible on the chat surface. |

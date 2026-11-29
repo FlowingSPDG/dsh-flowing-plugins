@@ -95,7 +95,9 @@ one.
 Remaining credit (`$50.29`); the chip keeps that one number so a crowded dock
 cannot clip it, and the open 352px card adds the allowance, credit bar, period,
 reading time, a **Refresh** action, and this Session's Ollama-only requests,
-tokens, models and estimated USD. A failed refresh keeps the last reading and
+tokens, models and estimated USD. The Session block is prefetched and its
+loading footprint reserved, so the card opens at its final size instead of
+growing after the first frame. A failed refresh keeps the last reading and
 marks it stale; an unconfigured key shows `Ollama 未設定` / `Ollama not set up`.
 
 The key never reaches the browser: the Host resolves it per call and serves

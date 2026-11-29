@@ -130,10 +130,19 @@ export function useSessionUsage(
   active: boolean,
 ): unknown {
   const [snapshot, setSnapshot] = React.useState<unknown>(null)
+  const loadedSession = React.useRef<string | null>(null)
   React.useEffect(() => {
-    if (!active || typeof readUsage !== 'function' || typeof sessionId !== 'string' || sessionId === '') {
+    if (typeof readUsage !== 'function' || typeof sessionId !== 'string' || sessionId === '') {
+      loadedSession.current = null
       setSnapshot(null)
       return
+    }
+    // Switching Sessions must not show the previous Session's rows while the
+    // new read is in flight; re-opening the same Session keeps its last answer
+    // so the card can open already populated.
+    if (loadedSession.current !== sessionId) {
+      loadedSession.current = sessionId
+      setSnapshot(null)
     }
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -155,7 +164,9 @@ export function useSessionUsage(
           })
         })
         .then(() => {
-          if (!cancelled) timer = setTimeout(poll, SESSION_POLL_MS)
+          // Prefetch once while closed; only keep polling while the card is
+          // open. Re-opening re-runs this effect and reads again.
+          if (!cancelled && active) timer = setTimeout(poll, SESSION_POLL_MS)
         })
     }
     poll()
