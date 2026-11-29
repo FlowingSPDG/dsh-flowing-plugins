@@ -139,20 +139,20 @@ window.__ModuleLoader__.load({
 		* Fold one wire usage snapshot into the chip's label, tone, and panel content.
 		*
 		* The full label keeps all three windows for the chip's accessible name and
-		* tooltip; the compact label is what the composer row shows, with the monthly
-		* window called out separately only once it crosses {@link WARN_PERCENT}. The
-		* reading time moves to the panel footer, so `notes` carries setup guidance
-		* only.
+		* tooltip. The dock row shows only the two live percentages because the
+		* concentric rings name their windows by position (outer 5h, inner week); the
+		* monthly window is called out separately only once it crosses
+		* {@link WARN_PERCENT}. The reading time moves to the panel footer, so `notes`
+		* carries setup guidance only.
 		*
 		* @param snapshot - the Host half's usage answer.
 		* @param t - namespace translate function.
-		* @returns display parts: state, labels, windows, alert, warning, and tone.
+		* @returns display parts: state, label, windows, alert, warning, and tone.
 		*/
 		function describeUsage(snapshot, t) {
 			if (snapshot === null) return {
 				state: "loading",
 				label: t("usage.loading"),
-				compactLabel: t("usage.loading"),
 				headline: t("usage.title"),
 				tone: "muted",
 				windows: [],
@@ -167,7 +167,6 @@ window.__ModuleLoader__.load({
 			if (snapshot.state === "unconfigured") return {
 				state: "unconfigured",
 				label: t("usage.unconfigured"),
-				compactLabel: t("usage.unconfigured"),
 				headline: t("usage.titleUnconfigured"),
 				tone: "muted",
 				windows: [],
@@ -180,7 +179,6 @@ window.__ModuleLoader__.load({
 			if (usage === null || usage.windows.length === 0) return {
 				state: "error",
 				label: t("usage.error"),
-				compactLabel: t("usage.error"),
 				headline: t("usage.titleError"),
 				tone: "error",
 				windows: [],
@@ -213,10 +211,6 @@ window.__ModuleLoader__.load({
 			return {
 				state: "ok",
 				label: snapshot.stale ? t("usage.stale", { label: fullLabel }) : fullLabel,
-				compactLabel: t("usage.labelCompact", {
-					rolling: String(Math.round(rolling)),
-					weekly: String(Math.round(weekly))
-				}),
 				headline: t("usage.title"),
 				tone: snapshot.stale ? "warn" : toneOf(worst),
 				windows,
@@ -1003,17 +997,19 @@ window.__ModuleLoader__.load({
 				]
 			});
 		}
-		/** One window's reading, toned independently of its sibling. */
-		function Reading({ label, item }) {
+		/**
+		* One window's reading, toned independently of its sibling.
+		*
+		* The concentric style names its windows with position alone (outer = 5h,
+		* inner = week), exactly like the reference pill: the unit words live in the
+		* aria label and the panel, not in the dock row where several chips compete
+		* for width.
+		*/
+		function Reading({ item }) {
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 				className: "ogq-reading",
 				"data-tone": item.tone,
-				children: [
-					label,
-					" ",
-					String(Math.round(item.percent)),
-					"%"
-				]
+				children: [String(Math.round(item.percent)), "%"]
 			});
 		}
 		/**
@@ -1053,7 +1049,7 @@ window.__ModuleLoader__.load({
 			const monthly = view.windows.find((window) => window.key === "monthly");
 			const rings = view.state === "ok" && rolling !== void 0 && weekly !== void 0;
 			const watchedFree = freeView.watched.some((model) => model.free);
-			const badgeText = watchedFree ? t("free.badge") : freeView.newIds.size > 0 ? `+${String(freeView.newIds.size)}` : freeView.models.length > 0 ? String(freeView.models.length) : null;
+			const freeAlert = watchedFree ? t("free.badge") : freeView.newIds.size > 0 ? `+${String(freeView.newIds.size)}` : null;
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
 				type: "button",
 				ref: panel.anchorRef,
@@ -1075,41 +1071,35 @@ window.__ModuleLoader__.load({
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: "ogq-label",
 						children: rings ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Reading, {
-								label: t("usage.rollingShort"),
-								item: rolling
-							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Reading, { item: rolling }),
 							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 								className: "ogq-sep",
 								children: "/"
 							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Reading, {
-								label: t("usage.weeklyShort"),
-								item: weekly
-							})
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Reading, { item: weekly })
 						] }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 							className: "ogq-state-label",
-							children: view.compactLabel
+							children: view.label
 						})
 					}),
 					view.monthlyAlert && monthly !== void 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 						className: "ogq-month-alert",
 						"data-tone": monthly.tone,
+						title: `${t("usage.monthly")} ${String(Math.round(monthly.percent))}%`,
 						children: [
-							"· ",
 							t("usage.monthlyShort"),
-							" ",
 							String(Math.round(monthly.percent)),
 							"%"
 						]
 					}) : null,
-					view.stale ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					view.stale ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: "ogq-stale",
-						children: ["· ", t("usage.staleShort")]
+						title: t("usage.staleShort"),
+						children: t("usage.staleShort")
 					}) : null,
-					badgeText !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					!view.monthlyAlert && !view.stale && freeAlert !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: "ogq-free-badge",
-						children: badgeText
+						children: freeAlert
 					}) : null
 				]
 			}), panel.open && panel.placement !== null ? (0, react_dom.createPortal)(/* @__PURE__ */ (0, react_jsx_runtime.jsx)(QuotaPanel, {
@@ -1142,9 +1132,6 @@ window.__ModuleLoader__.load({
 			"usage.error": "OpenCode 取得失敗",
 			"usage.stale": "OpenCode {label} (更新失敗)",
 			"usage.label": "5h {rolling}% / 週 {weekly}% / 月 {monthly}%",
-			"usage.labelCompact": "5h {rolling}% / 週 {weekly}%",
-			"usage.rollingShort": "5h",
-			"usage.weeklyShort": "週",
 			"usage.monthlyShort": "月",
 			"usage.staleShort": "更新失敗",
 			"usage.refresh": "更新",
@@ -1210,9 +1197,6 @@ window.__ModuleLoader__.load({
 			"usage.error": "OpenCode unavailable",
 			"usage.stale": "OpenCode {label} (refresh failed)",
 			"usage.label": "5h {rolling}% / wk {weekly}% / mo {monthly}%",
-			"usage.labelCompact": "5h {rolling}% / wk {weekly}%",
-			"usage.rollingShort": "5h",
-			"usage.weeklyShort": "wk",
 			"usage.monthlyShort": "mo",
 			"usage.staleShort": "stale",
 			"usage.refresh": "Refresh",
@@ -1283,6 +1267,9 @@ window.__ModuleLoader__.load({
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
+  /* The dock has several chips; without this the row shaves the label instead
+     of the spare space around it, and the weekly reading disappears. */
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 100%;
   padding: 2px 8px;
@@ -1332,7 +1319,7 @@ window.__ModuleLoader__.load({
 }
 .ogq-reading[data-tone='warn'] { color: var(--dsw-alias-state-warn-primary); }
 .ogq-reading[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
-.ogq-sep { margin: 0 4px; color: var(--dsw-alias-label-tertiary); }
+.ogq-sep { margin: 0 3px; color: var(--dsw-alias-label-tertiary); }
 .ogq-chip[data-tone='warn'] .ogq-state-label { color: var(--dsw-alias-state-warn-primary); }
 .ogq-chip[data-tone='error'] .ogq-state-label { color: var(--dsw-alias-state-error-primary); }
 .ogq-month-alert {
@@ -1361,8 +1348,9 @@ window.__ModuleLoader__.load({
   padding: 10px 16px 12px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-specific-menu);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  /* Opaque layer: the host's menu token is translucent, and a dense quota
+     card cannot afford conversation text bleeding through its bars. */
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
   color: var(--dsw-alias-label-secondary);

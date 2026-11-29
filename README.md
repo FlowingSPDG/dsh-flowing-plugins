@@ -126,14 +126,15 @@ network, no configuration.
 
 One chip for [OpenCode Go](https://opencode.ai/docs/console/go/):
 
-- **Usage** — concentric 5-hour / weekly rings plus `5h 34% / 週 4%` from
+- **Usage** — concentric 5-hour / weekly rings plus `34% / 4%` from
   `GET …/zen/go/v1/usage`; the monthly window joins the reading only from 80%,
   and the card keeps one reset time and one full-width bar per window.
 - **Session spend** — this Session's Go-only requests, tokens, models and
   estimated USD, with the published time multipliers and long-context tiers;
   free models are tagged `無料` / `free`.
 - **Free-model watch** — the public model list polled every 10 minutes counts
-  limited-time free models, badges arrivals (`+N`), and tracks `watchModels`
+  limited-time free models in the card, badges only a watched model that is
+  free right now or new arrivals (`+N`) on the chip, and tracks `watchModels`
   (default `glm-5.3-flash`) in a recent-changes list.
 
 ```yaml

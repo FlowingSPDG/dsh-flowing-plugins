@@ -58,10 +58,9 @@ test('toneOf switches at the warning and limit thresholds', () => {
   assert.equal(toneOf(Number.NaN), 'muted')
 })
 
-test('describeUsage keeps the compact label to the two live windows', () => {
+test('describeUsage keeps the full label and the two live windows', () => {
   const view = describeUsage(snapshot(), t)
   assert.equal(view.state, 'ok')
-  assert.equal(view.compactLabel, '5h 12% / wk 50%')
   assert.equal(view.label, '5h 12% / wk 50% / mo 42%')
   assert.equal(view.monthlyAlert, false)
   assert.deepEqual(view.windows.map((item) => item.tone), ['ok', 'ok', 'ok'])
