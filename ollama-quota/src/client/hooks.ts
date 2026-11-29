@@ -24,6 +24,10 @@ export type ReadBalance = (force: boolean) => Promise<unknown>
 /** Reads one Session's attributed usage from the Host. */
 export type ReadSessionUsage = (sessionId: string) => Promise<unknown>
 
+/** Elements that keep their own focus when a press lands on them. */
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"], [contenteditable=""], [tabindex]:not([tabindex="-1"])'
+
 /** Fixed-position box the card is anchored to. */
 export interface PanelPlacement {
   left: number
@@ -47,20 +51,39 @@ function messageOf(error: unknown): string {
   return String(error)
 }
 
+/** A polled balance plus the action that forces an immediate reread. */
+export interface PolledBalance {
+  /** Latest answer, or null before the first one. */
+  snapshot: unknown
+  /** A read is in flight. */
+  refreshing: boolean
+  /** Bypass the Host cache and poll again now. */
+  refresh: () => void
+}
+
 /**
  * Ask the Host half for the balance, once per poll interval so a transient
- * failure heals without a page reload.
+ * failure heals without a page reload. A manual refresh aborts the wait for
+ * the next interval, forces the Host cache, and restarts the cadence from the
+ * new answer.
+ *
  * @param readBalance - injected reader.
- * @returns the current snapshot, or null before the first answer.
+ * @returns the latest snapshot, its in-flight state, and refresh.
  */
-export function useBalance(readBalance: ReadBalance): unknown {
+export function useBalance(readBalance: ReadBalance): PolledBalance {
   const [snapshot, setSnapshot] = React.useState<unknown>(null)
+  const [refreshing, setRefreshing] = React.useState(false)
+  const [tick, setTick] = React.useState(0)
+  const forceNext = React.useRef(false)
   React.useEffect(() => {
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
     const poll = (): void => {
+      const force = forceNext.current
+      forceNext.current = false
+      setRefreshing(true)
       Promise.resolve()
-        .then(() => readBalance(false))
+        .then(() => readBalance(force))
         .then((next) => {
           if (!cancelled) setSnapshot(next)
         })
@@ -74,7 +97,9 @@ export function useBalance(readBalance: ReadBalance): unknown {
           })
         })
         .then(() => {
-          if (!cancelled) timer = setTimeout(poll, POLL_MS)
+          if (cancelled) return
+          setRefreshing(false)
+          timer = setTimeout(poll, POLL_MS)
         })
     }
     poll()
@@ -82,8 +107,12 @@ export function useBalance(readBalance: ReadBalance): unknown {
       cancelled = true
       if (timer !== null) clearTimeout(timer)
     }
-  }, [readBalance])
-  return snapshot
+  }, [readBalance, tick])
+  const refresh = React.useCallback(() => {
+    forceNext.current = true
+    setTick((value) => value + 1)
+  }, [])
+  return { snapshot, refreshing, refresh }
 }
 
 /**
@@ -155,7 +184,7 @@ export function usePanel(): PanelHandle {
   const measure = React.useCallback(() => {
     const rect = anchorRef.current?.getBoundingClientRect()
     if (rect === undefined) return
-    const width = Math.min(300, window.innerWidth - 24)
+    const width = Math.min(352, window.innerWidth - 24)
     const centered = rect.left + rect.width / 2 - width / 2
     const left = Math.min(Math.max(12, centered), Math.max(12, window.innerWidth - width - 12))
     setPlacement({
@@ -170,6 +199,28 @@ export function usePanel(): PanelHandle {
     setOpen((wasOpen) => !wasOpen)
   }, [])
 
+  /** Return focus to the trigger when the card closes under the keyboard. */
+  const restoreFocus = React.useCallback(() => {
+    anchorRef.current?.focus()
+  }, [])
+
+  React.useEffect(() => {
+    if (!open) return
+    // The panel mounts a commit after `open` because it needs a placement;
+    // wait for the ref instead of focusing a null node on the first frame.
+    let frame = requestAnimationFrame(function focusWhenMounted() {
+      const panel = panelRef.current
+      if (panel !== null) {
+        panel.focus()
+        return
+      }
+      frame = requestAnimationFrame(focusWhenMounted)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+    }
+  }, [open])
+
   React.useEffect(() => {
     if (!open) return
     measure()
@@ -177,7 +228,12 @@ export function usePanel(): PanelHandle {
       const target = event.target
       if (target instanceof Node && panelRef.current?.contains(target)) return
       if (target instanceof Node && anchorRef.current?.contains(target)) return
+      // A press on another control keeps that control's focus; a press on
+      // inert space returns focus to the trigger.
+      const keepsFocus =
+        target instanceof Element && target.closest(FOCUSABLE_SELECTOR) !== null
       setOpen(false)
+      if (!keepsFocus) restoreFocus()
     }
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return
@@ -186,6 +242,7 @@ export function usePanel(): PanelHandle {
       event.preventDefault()
       event.stopPropagation()
       setOpen(false)
+      restoreFocus()
     }
     const onLayout = (): void => {
       measure()
@@ -214,7 +271,7 @@ export function usePanel(): PanelHandle {
       window.visualViewport?.removeEventListener('resize', onLayout)
       observer?.disconnect()
     }
-  }, [measure, open])
+  }, [measure, open, restoreFocus])
 
   // Re-opening must never flash the previous anchor position.
   React.useEffect(() => {

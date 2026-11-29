@@ -279,8 +279,15 @@ export function usePanel(): PanelState {
   // refresh button are reachable without tabbing through the composer first.
   React.useEffect(() => {
     if (!open) return
-    const frame = requestAnimationFrame(() => {
-      panelRef.current?.focus()
+    // The panel mounts a commit after `open` because it needs a placement;
+    // wait for the ref instead of focusing a null node on the first frame.
+    let frame = requestAnimationFrame(function focusWhenMounted() {
+      const panel = panelRef.current
+      if (panel !== null) {
+        panel.focus()
+        return
+      }
+      frame = requestAnimationFrame(focusWhenMounted)
     })
     return () => {
       cancelAnimationFrame(frame)
