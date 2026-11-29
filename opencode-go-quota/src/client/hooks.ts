@@ -38,25 +38,46 @@ function failureOf(error: unknown): WireError {
   return { code: 'request-failed', message: errorMessage(error) }
 }
 
+/** A polled snapshot plus the action that forces an immediate reread. */
+export interface PolledSnapshot<T> {
+  /** Latest answer, or null before the first one. */
+  snapshot: T | null
+  /** A read is in flight. */
+  refreshing: boolean
+  /** Bypass the Host cache and poll again now. */
+  refresh: () => void
+}
+
 /**
- * Poll one reader on a fixed cadence until unmount.
- * @param read - the reader, called with the poll's abort signal.
+ * Poll one reader on a fixed cadence until unmount, and expose a manual
+ * refresh. A refresh aborts the in-flight read, starts a forced one, and
+ * restarts the cadence from that new answer, so a click never waits out the
+ * remainder of the minute.
+ *
+ * @param read - the reader; the second argument asks the Host to bypass its cache.
  * @param intervalMs - delay between the end of one poll and the next.
  * @param fallback - snapshot to show when a poll throws.
- * @returns the latest snapshot, or null before the first answer.
+ * @returns the latest snapshot, its in-flight state, and the refresh action.
  */
 function usePolled<T>(
-  read: (signal: AbortSignal) => Promise<T>,
+  read: (signal: AbortSignal, force: boolean) => Promise<T>,
   intervalMs: number,
   fallback: (error: unknown) => T,
-): T | null {
+): PolledSnapshot<T> {
   const [snapshot, setSnapshot] = React.useState<T | null>(null)
+  const [refreshing, setRefreshing] = React.useState(false)
+  const [tick, setTick] = React.useState(0)
+  const forceNext = React.useRef(false)
+
   React.useEffect(() => {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | null = null
     const poll = (): void => {
+      const force = forceNext.current
+      forceNext.current = false
+      setRefreshing(true)
       Promise.resolve()
-        .then(() => read(controller.signal))
+        .then(() => read(controller.signal, force))
         .then((next) => {
           if (!controller.signal.aborted) setSnapshot(next)
         })
@@ -65,7 +86,9 @@ function usePolled<T>(
           setSnapshot(fallback(error))
         })
         .then(() => {
-          if (!controller.signal.aborted) timer = setTimeout(poll, intervalMs)
+          if (controller.signal.aborted) return
+          setRefreshing(false)
+          timer = setTimeout(poll, intervalMs)
         })
     }
     poll()
@@ -73,17 +96,23 @@ function usePolled<T>(
       controller.abort()
       if (timer !== null) clearTimeout(timer)
     }
-  }, [read, intervalMs, fallback])
-  return snapshot
+  }, [read, intervalMs, fallback, tick])
+
+  const refresh = React.useCallback(() => {
+    forceNext.current = true
+    setTick((value) => value + 1)
+  }, [])
+
+  return { snapshot, refreshing, refresh }
 }
 
 /**
  * Ask the Host half for the usage, retrying once per poll interval so a
  * transient failure heals without a page reload.
  * @param readUsage - injected reader.
- * @returns the current snapshot.
+ * @returns the current snapshot, its in-flight state, and refresh.
  */
-export function useUsage(readUsage: ReadUsage): UsageSnapshot | null {
+export function useUsage(readUsage: ReadUsage): PolledSnapshot<UsageSnapshot> {
   const fallback = React.useCallback(
     (error: unknown): UsageSnapshot => ({
       state: 'error',
@@ -96,7 +125,10 @@ export function useUsage(readUsage: ReadUsage): UsageSnapshot | null {
     [],
   )
   return usePolled(
-    React.useCallback((signal: AbortSignal) => readUsage(false, signal), [readUsage]),
+    React.useCallback(
+      (signal: AbortSignal, force: boolean) => readUsage(force, signal),
+      [readUsage],
+    ),
     POLL_MS,
     fallback,
   )
@@ -105,9 +137,9 @@ export function useUsage(readUsage: ReadUsage): UsageSnapshot | null {
 /**
  * Ask the Host half for the free-model watch on its own, slower cadence.
  * @param readFree - injected reader.
- * @returns the current snapshot.
+ * @returns the current snapshot, its in-flight state, and refresh.
  */
-export function useFreeModels(readFree: ReadFree): FreeSnapshot | null {
+export function useFreeModels(readFree: ReadFree): PolledSnapshot<FreeSnapshot> {
   const fallback = React.useCallback(
     (error: unknown): FreeSnapshot => ({
       state: 'error',
@@ -122,7 +154,10 @@ export function useFreeModels(readFree: ReadFree): FreeSnapshot | null {
     [],
   )
   return usePolled(
-    React.useCallback((signal: AbortSignal) => readFree(false, false, signal), [readFree]),
+    React.useCallback(
+      (signal: AbortSignal, force: boolean) => readFree(force, false, signal),
+      [readFree],
+    ),
     FREE_POLL_MS,
     fallback,
   )
@@ -182,6 +217,10 @@ export function useSessionUsage(
   return snapshot
 }
 
+/** Elements that keep their own focus when a press lands on them. */
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"], [contenteditable=""], [tabindex]:not([tabindex="-1"])'
+
 /** The panel's fixed position, measured from the chip. */
 export interface PanelPlacement {
   left: number
@@ -216,7 +255,7 @@ export function usePanel(): PanelState {
   const measure = React.useCallback(() => {
     const rect = anchorRef.current?.getBoundingClientRect()
     if (rect === undefined) return
-    const width = Math.min(320, window.innerWidth - 24)
+    const width = Math.min(352, window.innerWidth - 24)
     const centered = rect.left + rect.width / 2 - width / 2
     const left = Math.min(Math.max(12, centered), Math.max(12, window.innerWidth - width - 12))
     setPlacement({
@@ -231,6 +270,23 @@ export function usePanel(): PanelState {
     setOpen((wasOpen) => !wasOpen)
   }, [])
 
+  /** Return focus to the trigger when the panel closes under the keyboard. */
+  const restoreFocus = React.useCallback(() => {
+    anchorRef.current?.focus()
+  }, [])
+
+  // Opening is a navigation into the card: move focus there so Escape and the
+  // refresh button are reachable without tabbing through the composer first.
+  React.useEffect(() => {
+    if (!open) return
+    const frame = requestAnimationFrame(() => {
+      panelRef.current?.focus()
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+    }
+  }, [open])
+
   React.useEffect(() => {
     if (!open) return
     measure()
@@ -240,7 +296,12 @@ export function usePanel(): PanelState {
         if (panelRef.current?.contains(target) === true) return
         if (anchorRef.current?.contains(target) === true) return
       }
+      // A press on another control (the composer, the model menu) keeps that
+      // control's focus; a press on inert space returns focus to the trigger.
+      const keepsFocus =
+        target instanceof Element && target.closest(FOCUSABLE_SELECTOR) !== null
       setOpen(false)
+      if (!keepsFocus) restoreFocus()
     }
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return
@@ -249,6 +310,7 @@ export function usePanel(): PanelState {
       event.preventDefault()
       event.stopPropagation()
       setOpen(false)
+      restoreFocus()
     }
     const onLayout = (): void => {
       measure()
@@ -277,7 +339,7 @@ export function usePanel(): PanelState {
       window.visualViewport?.removeEventListener('resize', onLayout)
       observer?.disconnect()
     }
-  }, [measure, open])
+  }, [measure, open, restoreFocus])
 
   // Re-opening must never flash the previous anchor position.
   React.useEffect(() => {

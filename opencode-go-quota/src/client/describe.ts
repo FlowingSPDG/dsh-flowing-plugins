@@ -29,17 +29,35 @@ export type TranslateFn = (key: string, params?: Record<string, unknown>) => str
 /** One definition-list row: a label and its value, or a full-width note. */
 export type NoteRow = readonly [text: string, value: string | null]
 
+/** Percentage at which a window switches to the warning tone. */
+export const WARN_PERCENT = 80
+
+/** Percentage at which a window is treated as spent. */
+export const LIMIT_PERCENT = 100
+
 /** `describeUsage` output. */
 export interface UsageView {
-  /** Compact chip label. */
+  /** Which content the chip and panel render. */
+  state: 'loading' | 'unconfigured' | 'error' | 'ok'
+  /** Full chip label, every window included; also the chip's accessible name. */
   label: string
+  /** Compact chip label: the two live windows (or the state wording). */
+  compactLabel: string
   /** Panel title. */
   headline: string
   /** Chip tone; `error` at a spent window or a failed read, `warn` near a limit. */
   tone: Tone
   /** The three usage windows, in display order. */
   windows: WindowView[]
-  /** Panel rows, in display order. */
+  /** True when the monthly window is near or over its limit. */
+  monthlyAlert: boolean
+  /** A failed refresh is being shown through the last good reading. */
+  stale: boolean
+  /** Reading time, or null before the first success. */
+  updatedAt: string | null
+  /** The failure message to show above the windows, when there is one. */
+  warning: string | null
+  /** Setup guidance shown instead of data, as full-width notes. */
   notes: NoteRow[]
 }
 
@@ -50,6 +68,8 @@ export interface WindowView {
   percent: number
   /** Preformatted reset time, or null when unknown. */
   resetsAt: string | null
+  /** Per-window tone, used by its reading and progress bar. */
+  tone: Tone
 }
 
 /** `describeSession` output. */
@@ -81,51 +101,75 @@ export interface FreeView {
  */
 export function toneOf(percent: number): Tone {
   if (!Number.isFinite(percent)) return 'muted'
-  if (percent >= 100) return 'error'
-  if (percent >= 80) return 'warn'
+  if (percent >= LIMIT_PERCENT) return 'error'
+  if (percent >= WARN_PERCENT) return 'warn'
   return 'ok'
 }
 
 /**
  * Fold one wire usage snapshot into the chip's label, tone, and panel content.
+ *
+ * The full label keeps all three windows for the chip's accessible name and
+ * tooltip; the compact label is what the composer row shows, with the monthly
+ * window called out separately only once it crosses {@link WARN_PERCENT}. The
+ * reading time moves to the panel footer, so `notes` carries setup guidance
+ * only.
+ *
  * @param snapshot - the Host half's usage answer.
  * @param t - namespace translate function.
- * @returns display parts: headline, chip label, windows, notes, tone.
+ * @returns display parts: state, labels, windows, alert, warning, and tone.
  */
 export function describeUsage(snapshot: UsageSnapshot | null, t: TranslateFn): UsageView {
   if (snapshot === null) {
     return {
+      state: 'loading',
       label: t('usage.loading'),
+      compactLabel: t('usage.loading'),
       headline: t('usage.title'),
       tone: 'muted',
       windows: [],
+      monthlyAlert: false,
+      stale: false,
+      updatedAt: null,
+      warning: null,
       notes: [],
     }
   }
   const usage = snapshot.usage
-  const error = snapshot.error
-  const updated = typeof snapshot.fetchedAt === 'number' ? clockTime(snapshot.fetchedAt) : '—'
   const failureNote =
-    error !== null && typeof error.message === 'string' ? error.message : null
+    snapshot.error !== null && typeof snapshot.error.message === 'string'
+      ? snapshot.error.message
+      : null
 
   if (snapshot.state === 'unconfigured') {
     return {
+      state: 'unconfigured',
       label: t('usage.unconfigured'),
+      compactLabel: t('usage.unconfigured'),
       headline: t('usage.titleUnconfigured'),
       tone: 'muted',
       windows: [],
+      monthlyAlert: false,
+      stale: false,
+      updatedAt: null,
+      warning: null,
       notes: [[t('usage.envNote', { env: String(snapshot.apiKeyEnv) }), null]],
     }
   }
 
   if (usage === null || usage.windows.length === 0) {
     return {
+      state: 'error',
       label: t('usage.error'),
+      compactLabel: t('usage.error'),
       headline: t('usage.titleError'),
       tone: 'error',
       windows: [],
-      // A failure is one full-width note, not a label/value row.
-      notes: failureNote === null ? [] : [[failureNote, null]],
+      monthlyAlert: false,
+      stale: false,
+      updatedAt: null,
+      warning: failureNote,
+      notes: [],
     }
   }
 
@@ -133,25 +177,41 @@ export function describeUsage(snapshot: UsageSnapshot | null, t: TranslateFn): U
   const rolling = num(byKey.get('rolling')?.percent)
   const weekly = num(byKey.get('weekly')?.percent)
   const monthly = num(byKey.get('monthly')?.percent)
-  const windows: WindowView[] = usage.windows.map((window) => ({
-    key: window.key,
-    label: t(`usage.${window.key}`),
-    percent: num(window.percent),
-    resetsAt: resetTime(window.resetsAt),
-  }))
+  const windows: WindowView[] = usage.windows.map((window) => {
+    const percent = num(window.percent)
+    return {
+      key: window.key,
+      label: t(`usage.${window.key}`),
+      percent,
+      resetsAt: resetTime(window.resetsAt),
+      // An endpoint-reported rate limit is a hard stop even when its reported
+      // percentage is still low (the reference's `rate-limited` window state).
+      tone: window.status === 'rate-limited' ? 'error' : toneOf(percent),
+    }
+  })
   const worst = Math.max(...windows.map((window) => window.percent))
-  const notes: NoteRow[] = [[t('usage.updated'), updated]]
-  if (snapshot.stale && failureNote !== null) notes.push([failureNote, null])
+  const fullLabel = t('usage.label', {
+    rolling: String(Math.round(rolling)),
+    weekly: String(Math.round(weekly)),
+    monthly: String(Math.round(monthly)),
+  })
   return {
-    label: t('usage.label', {
+    state: 'ok',
+    label: snapshot.stale ? t('usage.stale', { label: fullLabel }) : fullLabel,
+    compactLabel: t('usage.labelCompact', {
       rolling: String(Math.round(rolling)),
       weekly: String(Math.round(weekly)),
-      monthly: String(Math.round(monthly)),
     }),
     headline: t('usage.title'),
     tone: snapshot.stale ? 'warn' : toneOf(worst),
     windows,
-    notes,
+    monthlyAlert:
+      monthly >= WARN_PERCENT || byKey.get('monthly')?.status === 'rate-limited',
+    stale: snapshot.stale,
+    updatedAt:
+      typeof snapshot.fetchedAt === 'number' ? clockTime(snapshot.fetchedAt) : null,
+    warning: snapshot.stale ? failureNote : null,
+    notes: [],
   }
 }
 

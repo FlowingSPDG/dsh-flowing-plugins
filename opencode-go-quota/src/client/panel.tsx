@@ -3,7 +3,10 @@
  * watch, rendered into a card anchored above the chip.
  *
  * Presentational only — every figure arrives already folded by `describe.ts`,
- * so this module owns markup and class names and nothing else.
+ * so this module owns markup and class names and nothing else. The card keeps
+ * the reference popover's information architecture: a title row, one compact
+ * line per window (label, reset time, percentage) over a full-width bar, a
+ * reading-time / refresh footer, then the Session and free-model sections.
  *
  * @module @local/opencode-go-quota/client/panel
  */
@@ -11,8 +14,14 @@
 import type * as React from 'react'
 
 import { listUsd, stampTime } from './format.ts'
-import type { FreeView, SessionView, TranslateFn, UsageView } from './describe.ts'
-import { toneOf } from './describe.ts'
+import { clampPercent } from './ring.ts'
+import type {
+  FreeView,
+  SessionView,
+  TranslateFn,
+  UsageView,
+  WindowView,
+} from './describe.ts'
 import type { PanelPlacement } from './hooks.ts'
 
 /** A gauge glyph, drawn from the current text color. */
@@ -28,6 +37,46 @@ export function GaugeIcon(): React.JSX.Element {
         strokeLinejoin="round"
       />
     </svg>
+  )
+}
+
+/** The footer's refresh glyph. */
+function RefreshIcon(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden={true}>
+      <path
+        d="M13 7.5A5 5 0 1 1 11.2 4"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+      />
+      <path d="M13 3v3.5H9.5" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** One window: label and reset on the metadata line, percent on the right, bar below. */
+function WindowRow({ item, t }: { item: WindowView; t: TranslateFn }): React.JSX.Element {
+  const percent = String(Math.round(item.percent))
+  return (
+    <div className="ogq-window">
+      <div className="ogq-window-head">
+        <span className="ogq-window-label">{item.label}</span>
+        <span className="ogq-window-reset">
+          {item.resetsAt !== null ? t('usage.resetAt', { time: item.resetsAt }) : null}
+        </span>
+        <span className="ogq-window-percent" data-tone={item.tone}>
+          {percent}%
+        </span>
+      </div>
+      <progress
+        className="ogq-bar"
+        data-tone={item.tone}
+        max={100}
+        value={clampPercent(item.percent)}
+        aria-label={`${item.label} ${percent}%`}
+      />
+    </div>
   )
 }
 
@@ -137,13 +186,17 @@ export interface QuotaPanelProps {
   freeView: FreeView
   placement: PanelPlacement
   panelRef: React.RefObject<HTMLDivElement | null>
+  /** A read, forced or not, is in flight. */
+  refreshing: boolean
+  /** Bypass the Host cache and reread usage and the free-model watch. */
+  onRefresh: () => void
   t: TranslateFn
 }
 
 /**
  * The anchored panel. It is portalled to the document body by the chip, because
  * the docked composer contains fixed overlays.
- * @param props - folded views, placement, and the anchor ref.
+ * @param props - folded views, placement, refresh state, and the anchor ref.
  * @returns the panel element.
  */
 export function QuotaPanel({
@@ -152,14 +205,21 @@ export function QuotaPanel({
   freeView,
   placement,
   panelRef,
+  refreshing,
+  onRefresh,
   t,
 }: QuotaPanelProps): React.JSX.Element {
+  const monthly = view.windows.find((window) => window.key === 'monthly')
+  const exhausted = view.windows.some((window) => window.tone === 'error')
   return (
     <div
       ref={panelRef}
       className="ogq-panel"
       role="dialog"
+      aria-modal={false}
       aria-label={view.headline}
+      aria-busy={refreshing}
+      tabIndex={-1}
       style={{
         left: `${String(placement.left)}px`,
         bottom: `${String(placement.bottom)}px`,
@@ -170,47 +230,56 @@ export function QuotaPanel({
       <div className="ogq-panel-head">
         <GaugeIcon />
         <span className="ogq-panel-title">{view.headline}</span>
-        <span className="ogq-panel-value">{view.label}</span>
+        {view.monthlyAlert && monthly !== undefined ? (
+          <span className="ogq-panel-alert" data-tone={monthly.tone}>
+            {t('usage.monthlyShort')} {String(Math.round(monthly.percent))}%
+          </span>
+        ) : null}
       </div>
-      {view.windows.map((window) => (
-        <div key={window.key} className="ogq-window">
-          <div className="ogq-window-head">
-            <span>{window.label}</span>
-            <span className="ogq-window-reset">
-              {window.resetsAt !== null ? t('usage.resetAt', { time: window.resetsAt }) : null}
-            </span>
-            <span>{`${String(Math.round(window.percent))}%`}</span>
-          </div>
-          <div className="ogq-bar" data-tone={toneOf(window.percent)}>
-            <div
-              className="ogq-bar-fill"
-              style={{
-                width: `${String(Math.round(Math.min(100, Math.max(0, window.percent))))}%`,
-              }}
-            />
-          </div>
-        </div>
-      ))}
-      {view.windows.some((window) => window.percent >= 100) ? (
-        <p className="ogq-note">{t('usage.exhausted')}</p>
+      {view.state === 'loading' ? <p className="ogq-note">{t('usage.loading')}</p> : null}
+      {view.warning !== null ? (
+        <p className="ogq-warning" role="alert">
+          {view.warning}
+        </p>
       ) : null}
-      <dl className="ogq-rows">
-        {view.notes.flatMap((row, index) =>
-          row[1] === null
-            ? [
-                <dt
-                  key={`label-${String(index)}`}
-                  style={{ gridColumn: '1 / -1' }}
-                >
-                  {row[0]}
-                </dt>,
-              ]
-            : [
-                <dt key={`label-${String(index)}`}>{row[0]}</dt>,
-                <dd key={`value-${String(index)}`}>{row[1]}</dd>,
-              ],
-        )}
-      </dl>
+      {view.windows.length > 0 ? (
+        <div className="ogq-windows">
+          {view.windows.map((window) => (
+            <WindowRow key={window.key} item={window} t={t} />
+          ))}
+        </div>
+      ) : null}
+      {exhausted ? <p className="ogq-note">{t('usage.exhausted')}</p> : null}
+      {view.notes.length > 0 ? (
+        <dl className="ogq-rows">
+          {view.notes.flatMap((row, index) =>
+            row[1] === null
+              ? [
+                  <dt key={`label-${String(index)}`} style={{ gridColumn: '1 / -1' }}>
+                    {row[0]}
+                  </dt>,
+                ]
+              : [
+                  <dt key={`label-${String(index)}`}>{row[0]}</dt>,
+                  <dd key={`value-${String(index)}`}>{row[1]}</dd>,
+                ],
+          )}
+        </dl>
+      ) : null}
+      <div className="ogq-actions">
+        <span className="ogq-updated">
+          {t('usage.updated')} {view.updatedAt ?? '—'}
+        </span>
+        <button
+          type="button"
+          className="ogq-refresh"
+          onClick={onRefresh}
+          disabled={refreshing}
+        >
+          <RefreshIcon />
+          <span>{t(refreshing ? 'usage.refreshing' : 'usage.refresh')}</span>
+        </button>
+      </div>
       <SessionSection view={sessionView} t={t} />
       <FreeSection view={freeView} t={t} />
     </div>
