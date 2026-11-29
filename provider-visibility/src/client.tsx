@@ -66,7 +66,7 @@ const CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 0 5px;
-  border: 0.5px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-secondary);
@@ -91,7 +91,9 @@ const CSS = `
   min-width: 0;
   max-width: 100%;
   padding: 1px 7px;
-  border: 0.5px solid var(--dsw-alias-border-l1);
+  /* A hairline at 6% white disappears on the chat surface; this chip is the
+     only route marker after the turn, so keep its boundary legible. */
+  border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm, 6px);
   background: var(--dsw-alias-bg-layer-2);
   white-space: nowrap;

@@ -160,37 +160,52 @@ window.__ModuleLoader__.load({
 		*/
 		function describeBalance(snapshot, t) {
 			const wire = asRecord(snapshot);
-			if (wire === void 0 || typeof wire["state"] !== "string") return {
-				label: t("balance.loading"),
-				headline: t("balance.title"),
-				tone: "muted",
-				rows: [],
-				note: null,
-				bar: null
-			};
+			if (wire === void 0 || typeof wire["state"] !== "string") {
+				const label = t("balance.loading");
+				return {
+					label,
+					fullLabel: label,
+					headline: t("balance.title"),
+					tone: "muted",
+					rows: [],
+					note: null,
+					bar: null,
+					updatedAt: null
+				};
+			}
 			const balance = wire["balance"];
 			const error = wire["error"];
 			const fetchedAt = typeof wire["fetchedAt"] === "number" ? wire["fetchedAt"] : void 0;
-			const updated = fetchedAt === void 0 ? "—" : clockTime(fetchedAt);
+			const updatedAt = fetchedAt === void 0 ? null : clockTime(fetchedAt);
 			const failure = asRecord(error);
 			const failureNote = failure !== void 0 && typeof failure["message"] === "string" ? failure["message"] : null;
-			if (wire["state"] === "unconfigured") return {
-				label: t("balance.unconfigured"),
-				headline: t("balance.titleUnconfigured"),
-				tone: "muted",
-				rows: [],
-				note: t("balance.envNote", { env: String(wire["apiKeyEnv"] ?? "OLLAMA_CLOUD_API_KEY") }),
-				bar: null
-			};
+			if (wire["state"] === "unconfigured") {
+				const label = t("balance.unconfigured");
+				return {
+					label,
+					fullLabel: label,
+					headline: t("balance.titleUnconfigured"),
+					tone: "muted",
+					rows: [],
+					note: t("balance.envNote", { env: String(wire["apiKeyEnv"] ?? "OLLAMA_CLOUD_API_KEY") }),
+					bar: null,
+					updatedAt: null
+				};
+			}
 			const reading = asRecord(balance);
-			if (reading === void 0) return {
-				label: t("balance.error"),
-				headline: t("balance.titleError"),
-				tone: "error",
-				rows: [],
-				note: failureNote,
-				bar: null
-			};
+			if (reading === void 0) {
+				const label = t("balance.error");
+				return {
+					label,
+					fullLabel: label,
+					headline: t("balance.titleError"),
+					tone: "error",
+					rows: [],
+					note: failureNote,
+					bar: null,
+					updatedAt
+				};
+			}
 			const purchased = usd(reading["purchasedUsd"]);
 			if (reading["kind"] === "usd") {
 				const remaining = usd(reading["includedRemainingUsd"]);
@@ -202,12 +217,12 @@ window.__ModuleLoader__.load({
 					[t("balance.total"), total]
 				];
 				if (typeof reading["periodFrom"] === "string" && typeof reading["periodUntil"] === "string") rows.push([t("balance.period"), `${shortDate(reading["periodFrom"])} – ${shortDate(reading["periodUntil"])}`]);
-				rows.push([t("balance.updated"), updated]);
 				const allowanceValue = num(reading["includedAllowanceUsd"]);
 				const remainingValue = num(reading["includedRemainingUsd"]) + num(reading["purchasedUsd"]);
 				const low = allowanceValue > 0 && remainingValue <= 0;
 				return {
-					label: t("balance.label", {
+					label: remaining,
+					fullLabel: t("balance.label", {
 						remaining,
 						allowance
 					}),
@@ -215,26 +230,29 @@ window.__ModuleLoader__.load({
 					tone: wire["stale"] === true ? "warn" : low ? "warn" : "ok",
 					rows,
 					note: failureNote,
-					bar: allowanceValue > 0 ? Math.min(1, Math.max(0, remainingValue / allowanceValue)) : null
+					bar: allowanceValue > 0 ? Math.min(1, Math.max(0, remainingValue / allowanceValue)) : null,
+					updatedAt
 				};
 			}
 			const sessionPercent = Math.round(num(reading["sessionRemainingPercent"]));
 			const weeklyPercent = Math.round(num(reading["weeklyRemainingPercent"]));
+			const label = t("balance.percent", {
+				session: String(sessionPercent),
+				weekly: String(weeklyPercent)
+			});
 			return {
-				label: t("balance.percent", {
-					session: String(sessionPercent),
-					weekly: String(weeklyPercent)
-				}),
+				label,
+				fullLabel: label,
 				headline: t("balance.title"),
 				tone: wire["stale"] === true ? "warn" : Math.min(sessionPercent, weeklyPercent) <= 10 ? "warn" : "ok",
 				rows: [
 					[t("balance.session"), `${String(sessionPercent)}%`],
 					[t("balance.weekly"), `${String(weeklyPercent)}%`],
-					[t("balance.purchased"), purchased],
-					[t("balance.updated"), updated]
+					[t("balance.purchased"), purchased]
 				],
 				note: failureNote,
-				bar: Math.min(1, Math.max(0, sessionPercent / 100))
+				bar: Math.min(1, Math.max(0, sessionPercent / 100)),
+				updatedAt
 			};
 		}
 		/**
@@ -339,6 +357,8 @@ window.__ModuleLoader__.load({
 		const POLL_MS = 6e4;
 		/** How often an open panel re-reads the Session while the agent is working. */
 		const SESSION_POLL_MS = 1e4;
+		/** Elements that keep their own focus when a press lands on them. */
+		const FOCUSABLE_SELECTOR = "a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable=\"true\"], [contenteditable=\"\"], [tabindex]:not([tabindex=\"-1\"])";
 		/** Message of an unknown thrown value. */
 		function messageOf(error) {
 			if (error instanceof Error) return error.message;
@@ -346,17 +366,26 @@ window.__ModuleLoader__.load({
 		}
 		/**
 		* Ask the Host half for the balance, once per poll interval so a transient
-		* failure heals without a page reload.
+		* failure heals without a page reload. A manual refresh aborts the wait for
+		* the next interval, forces the Host cache, and restarts the cadence from the
+		* new answer.
+		*
 		* @param readBalance - injected reader.
-		* @returns the current snapshot, or null before the first answer.
+		* @returns the latest snapshot, its in-flight state, and refresh.
 		*/
 		function useBalance(readBalance) {
 			const [snapshot, setSnapshot] = react.useState(null);
+			const [refreshing, setRefreshing] = react.useState(false);
+			const [tick, setTick] = react.useState(0);
+			const forceNext = react.useRef(false);
 			react.useEffect(() => {
 				let cancelled = false;
 				let timer = null;
 				const poll = () => {
-					Promise.resolve().then(() => readBalance(false)).then((next) => {
+					const force = forceNext.current;
+					forceNext.current = false;
+					setRefreshing(true);
+					Promise.resolve().then(() => readBalance(force)).then((next) => {
 						if (!cancelled) setSnapshot(next);
 					}).catch((error) => {
 						if (cancelled) return;
@@ -367,7 +396,9 @@ window.__ModuleLoader__.load({
 							error: { message: messageOf(error) }
 						});
 					}).then(() => {
-						if (!cancelled) timer = setTimeout(poll, POLL_MS);
+						if (cancelled) return;
+						setRefreshing(false);
+						timer = setTimeout(poll, POLL_MS);
 					});
 				};
 				poll();
@@ -375,8 +406,15 @@ window.__ModuleLoader__.load({
 					cancelled = true;
 					if (timer !== null) clearTimeout(timer);
 				};
-			}, [readBalance]);
-			return snapshot;
+			}, [readBalance, tick]);
+			return {
+				snapshot,
+				refreshing,
+				refresh: react.useCallback(() => {
+					forceNext.current = true;
+					setTick((value) => value + 1);
+				}, [])
+			};
 		}
 		/**
 		* Read the current Session's attributed usage while the card is open.
@@ -444,7 +482,7 @@ window.__ModuleLoader__.load({
 			const measure = react.useCallback(() => {
 				const rect = anchorRef.current?.getBoundingClientRect();
 				if (rect === void 0) return;
-				const width = Math.min(300, window.innerWidth - 24);
+				const width = Math.min(352, window.innerWidth - 24);
 				const centered = rect.left + rect.width / 2 - width / 2;
 				const left = Math.min(Math.max(12, centered), Math.max(12, window.innerWidth - width - 12));
 				setPlacement({
@@ -457,6 +495,24 @@ window.__ModuleLoader__.load({
 			const toggle = react.useCallback(() => {
 				setOpen((wasOpen) => !wasOpen);
 			}, []);
+			/** Return focus to the trigger when the card closes under the keyboard. */
+			const restoreFocus = react.useCallback(() => {
+				anchorRef.current?.focus();
+			}, []);
+			react.useEffect(() => {
+				if (!open) return;
+				let frame = requestAnimationFrame(function focusWhenMounted() {
+					const panel = panelRef.current;
+					if (panel !== null) {
+						panel.focus();
+						return;
+					}
+					frame = requestAnimationFrame(focusWhenMounted);
+				});
+				return () => {
+					cancelAnimationFrame(frame);
+				};
+			}, [open]);
 			react.useEffect(() => {
 				if (!open) return;
 				measure();
@@ -464,13 +520,16 @@ window.__ModuleLoader__.load({
 					const target = event.target;
 					if (target instanceof Node && panelRef.current?.contains(target)) return;
 					if (target instanceof Node && anchorRef.current?.contains(target)) return;
+					const keepsFocus = target instanceof Element && target.closest(FOCUSABLE_SELECTOR) !== null;
 					setOpen(false);
+					if (!keepsFocus) restoreFocus();
 				};
 				const onKey = (event) => {
 					if (event.key !== "Escape") return;
 					event.preventDefault();
 					event.stopPropagation();
 					setOpen(false);
+					restoreFocus();
 				};
 				const onLayout = () => {
 					measure();
@@ -497,7 +556,11 @@ window.__ModuleLoader__.load({
 					window.visualViewport?.removeEventListener("resize", onLayout);
 					observer?.disconnect();
 				};
-			}, [measure, open]);
+			}, [
+				measure,
+				open,
+				restoreFocus
+			]);
 			react.useEffect(() => {
 				if (!open) setPlacement(null);
 			}, [open]);
@@ -510,6 +573,25 @@ window.__ModuleLoader__.load({
 			};
 		}
 		// ollama-quota/src/client/panel.tsx
+		/** The footer's refresh glyph. */
+		function RefreshIcon() {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("svg", {
+				viewBox: "0 0 16 16",
+				fill: "none",
+				"aria-hidden": true,
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+					d: "M13 7.5A5 5 0 1 1 11.2 4",
+					stroke: "currentColor",
+					strokeWidth: 1.5,
+					strokeLinecap: "round"
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+					d: "M13 3v3.5H9.5",
+					stroke: "currentColor",
+					strokeWidth: 1.5,
+					strokeLinecap: "round"
+				})]
+			});
+		}
 		/** A coin glyph, drawn from the current text color. */
 		function CoinIcon() {
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("svg", {
@@ -577,12 +659,15 @@ window.__ModuleLoader__.load({
 		* @param props - balance view, session view, placement, card ref, translate function.
 		* @returns the card.
 		*/
-		function BalancePanel({ view, sessionView, placement, panelRef, t }) {
+		function BalancePanel({ view, sessionView, placement, panelRef, refreshing, onRefresh, t }) {
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				ref: panelRef,
 				className: "oq-panel",
 				role: "dialog",
+				"aria-modal": false,
 				"aria-label": view.headline,
+				"aria-busy": refreshing,
+				tabIndex: -1,
 				style: {
 					left: `${String(placement.left)}px`,
 					bottom: `${String(placement.bottom)}px`,
@@ -600,13 +685,18 @@ window.__ModuleLoader__.load({
 							}),
 							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 								className: "oq-panel-value",
-								children: view.label
+								children: view.fullLabel
 							})
 						]
 					}),
 					view.bar !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 						className: "oq-bar",
 						"data-tone": view.tone,
+						role: "progressbar",
+						"aria-label": t("balance.included"),
+						"aria-valuemin": 0,
+						"aria-valuemax": 100,
+						"aria-valuenow": Math.round(view.bar * 100),
 						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 							className: "oq-bar-fill",
 							style: { width: `${String(Math.round(view.bar * 100))}%` }
@@ -621,6 +711,23 @@ window.__ModuleLoader__.load({
 						className: "oq-note",
 						children: view.note
 					}) : null,
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "oq-actions",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+							className: "oq-updated",
+							children: [
+								t("balance.updated"),
+								" ",
+								view.updatedAt ?? "—"
+							]
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+							type: "button",
+							className: "oq-refresh",
+							onClick: onRefresh,
+							disabled: refreshing,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RefreshIcon, {}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t(refreshing ? "balance.refreshing" : "balance.refresh") })]
+						})]
+					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SessionSection, {
 						view: sessionView,
 						t
@@ -635,7 +742,8 @@ window.__ModuleLoader__.load({
 		* @returns the chip and, while open, the portalled card.
 		*/
 		function BalanceChip({ t, readBalance, readSessionUsage, sessionId }) {
-			const view = describeBalance(useBalance(readBalance), t);
+			const { snapshot, refreshing, refresh } = useBalance(readBalance);
+			const view = describeBalance(snapshot, t);
 			const panel = usePanel();
 			const session = useSessionUsage(readSessionUsage, sessionId, panel.open);
 			const sessionView = sessionId === "" ? {
@@ -651,6 +759,8 @@ window.__ModuleLoader__.load({
 				"data-ollama-balance": view.tone,
 				"aria-haspopup": "dialog",
 				"aria-expanded": panel.open,
+				"aria-label": `${view.headline}: ${view.fullLabel}`,
+				title: view.fullLabel,
 				onClick: panel.toggle,
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(CoinIcon, {}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 					className: "oq-label",
@@ -661,6 +771,8 @@ window.__ModuleLoader__.load({
 				sessionView,
 				placement: panel.placement,
 				panelRef: panel.panelRef,
+				refreshing,
+				onRefresh: refresh,
 				t
 			}), document.body) : null] });
 		}
@@ -694,6 +806,8 @@ window.__ModuleLoader__.load({
 			"balance.session": "セッション残り",
 			"balance.weekly": "週次残り",
 			"balance.updated": "取得時刻",
+			"balance.refresh": "更新",
+			"balance.refreshing": "更新中…",
 			"balance.retryAfter": "{seconds} 秒後に再試行してください。",
 			"session.title": "このセッション",
 			"session.loading": "セッション消費を読み込み中…",
@@ -739,6 +853,8 @@ window.__ModuleLoader__.load({
 			"balance.session": "Session left",
 			"balance.weekly": "Week left",
 			"balance.updated": "Read at",
+			"balance.refresh": "Refresh",
+			"balance.refreshing": "Refreshing…",
 			"balance.retryAfter": "Try again in {seconds} seconds.",
 			"session.title": "This session",
 			"session.loading": "Loading session spend…",
@@ -780,9 +896,11 @@ window.__ModuleLoader__.load({
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
+  /* The dock has several chips; never shave the credit label to fit. */
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 100%;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-secondary);
   font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
@@ -809,27 +927,69 @@ window.__ModuleLoader__.load({
   position: fixed;
   z-index: 1100;
   box-sizing: border-box;
-  padding: 12px 14px;
+  padding: 10px 16px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-specific-menu);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  /* Opaque layer: the host's menu token is translucent, and a dense balance
+     card cannot afford conversation text bleeding through its bar. */
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 1.45;
   overflow-y: auto;
+  overscroll-behavior: contain;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
-.oq-panel-head { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
-.oq-panel-head svg { width: 14px; height: 14px; flex: none; color: var(--dsw-alias-label-tertiary); }
+.oq-panel:focus { outline: none; }
+.oq-panel:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.oq-panel-head { display: flex; align-items: center; gap: 6px; min-height: 30px; color: var(--dsw-alias-label-primary); font-weight: 500; }
+.oq-panel-head svg { width: 15px; height: 15px; flex: none; color: var(--dsw-alias-label-tertiary); }
 .oq-panel-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oq-panel-value { margin-left: auto; font-variant-numeric: tabular-nums; }
-.oq-bar { height: 4px; margin: 10px 0 2px; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); overflow: hidden; }
+.oq-bar {
+  height: 6px;
+  margin: 10px 0 2px;
+  border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent);
+  overflow: hidden;
+}
 .oq-bar-fill { height: 100%; border-radius: 999px; background: var(--dsw-alias-state-business-primary); }
 .oq-bar[data-tone='warn'] .oq-bar-fill { background: var(--dsw-alias-state-warn-primary); }
 .oq-bar[data-tone='error'] .oq-bar-fill { background: var(--dsw-alias-state-error-primary); }
+.oq-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 17px;
+}
+.oq-updated { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oq-refresh {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: none;
+  color: var(--dsw-alias-state-business-primary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.oq-refresh svg { width: 13px; height: 13px; flex: none; }
+.oq-refresh:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.oq-refresh:disabled { opacity: 0.55; cursor: default; }
+.oq-refresh:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
 .oq-rows {
   display: grid;
   grid-template-columns: minmax(72px, auto) minmax(0, 1fr);
@@ -842,7 +1002,7 @@ window.__ModuleLoader__.load({
 .oq-rows dt, .oq-rows dd { min-width: 0; margin: 0; }
 .oq-rows dd { color: var(--dsw-alias-label-secondary); text-align: right; font-variant-numeric: tabular-nums; }
 .oq-note { margin: 8px 0 0; color: var(--dsw-alias-label-tertiary); }
-.oq-session { margin-top: 12px; padding-top: 10px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.oq-session { margin-top: 10px; padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
 .oq-session-head { display: flex; align-items: baseline; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
 .oq-rows-plain { margin-top: 6px; padding-top: 0; border-top: 0; }
 `;

@@ -35,7 +35,7 @@ export type ChipProps = PropsRuntime<'conversation.composer.dock'> & ChipInjecte
  * @returns the chip and, while open, the portalled card.
  */
 export function BalanceChip({ t, readBalance, readSessionUsage, sessionId }: ChipProps): ReactNode {
-  const snapshot = useBalance(readBalance)
+  const { snapshot, refreshing, refresh } = useBalance(readBalance)
   const view = describeBalance(snapshot, t)
   const panel = usePanel()
   const session = useSessionUsage(readSessionUsage, sessionId, panel.open)
@@ -52,6 +52,8 @@ export function BalanceChip({ t, readBalance, readSessionUsage, sessionId }: Chi
         data-ollama-balance={view.tone}
         aria-haspopup="dialog"
         aria-expanded={panel.open}
+        aria-label={`${view.headline}: ${view.fullLabel}`}
+        title={view.fullLabel}
         onClick={panel.toggle}
       >
         <CoinIcon />
@@ -64,6 +66,8 @@ export function BalanceChip({ t, readBalance, readSessionUsage, sessionId }: Chi
             sessionView={sessionView}
             placement={panel.placement}
             panelRef={panel.panelRef}
+            refreshing={refreshing}
+            onRefresh={refresh}
             t={t}
           />,
           document.body,

@@ -15,6 +15,21 @@ import type { BalanceView, DescribeRow, SessionView } from './describe.ts'
 import type { QuotaTranslate } from './describe.ts'
 import type { PanelPlacement } from './hooks.ts'
 
+/** The footer's refresh glyph. */
+function RefreshIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden={true}>
+      <path
+        d="M13 7.5A5 5 0 1 1 11.2 4"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+      />
+      <path d="M13 3v3.5H9.5" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+    </svg>
+  )
+}
+
 /** A coin glyph, drawn from the current text color. */
 export function CoinIcon(): ReactNode {
   return (
@@ -78,11 +93,15 @@ function SessionSection({ view, t }: { view: SessionView; t: QuotaTranslate }): 
  * @param props - balance view, session view, placement, card ref, translate function.
  * @returns the card.
  */
-export function BalancePanel({ view, sessionView, placement, panelRef, t }: {
+export function BalancePanel({ view, sessionView, placement, panelRef, refreshing, onRefresh, t }: {
   view: BalanceView
   sessionView: SessionView
   placement: PanelPlacement
   panelRef: RefObject<HTMLDivElement | null>
+  /** A balance read is in flight. */
+  refreshing: boolean
+  /** Bypass the Host cache and reread the balance. */
+  onRefresh: () => void
   t: QuotaTranslate
 }): ReactNode {
   return (
@@ -90,7 +109,10 @@ export function BalancePanel({ view, sessionView, placement, panelRef, t }: {
       ref={panelRef}
       className="oq-panel"
       role="dialog"
+      aria-modal={false}
       aria-label={view.headline}
+      aria-busy={refreshing}
+      tabIndex={-1}
       style={{
         left: `${String(placement.left)}px`,
         bottom: `${String(placement.bottom)}px`,
@@ -101,15 +123,37 @@ export function BalancePanel({ view, sessionView, placement, panelRef, t }: {
       <div className="oq-panel-head">
         <CoinIcon />
         <span className="oq-panel-title">{view.headline}</span>
-        <span className="oq-panel-value">{view.label}</span>
+        <span className="oq-panel-value">{view.fullLabel}</span>
       </div>
       {view.bar !== null ? (
-        <div className="oq-bar" data-tone={view.tone}>
+        <div
+          className="oq-bar"
+          data-tone={view.tone}
+          role="progressbar"
+          aria-label={t('balance.included')}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(view.bar * 100)}
+        >
           <div className="oq-bar-fill" style={{ width: `${String(Math.round(view.bar * 100))}%` }} />
         </div>
       ) : null}
       <RowList rows={view.rows} prefix="label" className="oq-rows" />
       {view.note !== null ? <p className="oq-note">{view.note}</p> : null}
+      <div className="oq-actions">
+        <span className="oq-updated">
+          {t('balance.updated')} {view.updatedAt ?? '—'}
+        </span>
+        <button
+          type="button"
+          className="oq-refresh"
+          onClick={onRefresh}
+          disabled={refreshing}
+        >
+          <RefreshIcon />
+          <span>{t(refreshing ? 'balance.refreshing' : 'balance.refresh')}</span>
+        </button>
+      </div>
       <SessionSection view={sessionView} t={t} />
     </div>
   )

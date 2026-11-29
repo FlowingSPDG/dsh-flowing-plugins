@@ -553,8 +553,13 @@ window.__ModuleLoader__.load({
 			}, []);
 			react.useEffect(() => {
 				if (!open) return;
-				const frame = requestAnimationFrame(() => {
-					panelRef.current?.focus();
+				let frame = requestAnimationFrame(function focusWhenMounted() {
+					const panel = panelRef.current;
+					if (panel !== null) {
+						panel.focus();
+						return;
+					}
+					frame = requestAnimationFrame(focusWhenMounted);
 				});
 				return () => {
 					cancelAnimationFrame(frame);

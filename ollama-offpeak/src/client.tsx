@@ -87,9 +87,11 @@ const CSS = `
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
+  /* The dock has several chips; never shave the countdown to fit. */
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 100%;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-secondary);
   font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
@@ -115,21 +117,26 @@ const CSS = `
   position: fixed;
   z-index: 1100;
   box-sizing: border-box;
-  padding: 12px 14px;
+  padding: 10px 16px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-specific-menu);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  /* Opaque layer: the host's menu token is translucent, and the clock rows
+     need a clean surface. */
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 1.45;
   overflow-y: auto;
+  overscroll-behavior: contain;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
-.dp-panel-head { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
-.dp-panel-head svg { width: 14px; height: 14px; flex: none; color: var(--dsw-alias-label-tertiary); }
+.dp-panel:focus { outline: none; }
+.dp-panel:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.dp-panel-head { display: flex; align-items: center; gap: 6px; min-height: 30px; color: var(--dsw-alias-label-primary); font-weight: 500; }
+.dp-panel-head svg { width: 15px; height: 15px; flex: none; color: var(--dsw-alias-label-tertiary); }
 .dp-panel-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dp-panel-value { margin-left: auto; font-variant-numeric: tabular-nums; }
 .dp-rows {
@@ -165,6 +172,10 @@ function ClockIcon(): React.JSX.Element {
   )
 }
 
+/** Elements that keep their own focus when a press lands on them. */
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"], [contenteditable=""], [tabindex]:not([tabindex="-1"])'
+
 /** Where the panel sits, measured when it opens. */
 interface Placement {
   left: number
@@ -194,7 +205,7 @@ function usePanel(): {
       if (wasOpen) return false
       const rect = anchorRef.current?.getBoundingClientRect()
       if (rect === undefined) return false
-      const width = Math.min(300, window.innerWidth - 24)
+      const width = Math.min(352, window.innerWidth - 24)
       const centered = rect.left + rect.width / 2 - width / 2
       const left = Math.min(Math.max(12, centered), Math.max(12, window.innerWidth - width - 12))
       setPlacement({
@@ -209,27 +220,65 @@ function usePanel(): {
 
   useEffect(() => {
     if (!open) return
+    // The panel mounts a commit after `open` because it needs a placement;
+    // wait for the ref instead of focusing a null node on the first frame.
+    let frame = requestAnimationFrame(function focusWhenMounted() {
+      const panel = panelRef.current
+      if (panel !== null) {
+        panel.focus()
+        return
+      }
+      frame = requestAnimationFrame(focusWhenMounted)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
     const onPointer = (event: PointerEvent): void => {
       const target = event.target
       if (target instanceof Node && panelRef.current?.contains(target) === true) return
       if (target instanceof Node && anchorRef.current?.contains(target) === true) return
+      // A press on another control keeps that control's focus; inert space
+      // returns focus to the trigger.
+      const keepsFocus =
+        target instanceof Element && target.closest(FOCUSABLE_SELECTOR) !== null
       setOpen(false)
+      if (!keepsFocus) anchorRef.current?.focus()
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    const onViewport = (): void => {
+      if (event.key !== 'Escape') return
+      // Consume the key before DSH's shortcut dispatcher can arm Esc-Esc
+      // "stop turn"; closing the card is the whole intended action.
+      event.preventDefault()
+      event.stopPropagation()
       setOpen(false)
+      anchorRef.current?.focus()
+    }
+    // Resizing must re-anchor, not dismiss: the card is being read.
+    const onViewport = (): void => {
+      const rect = anchorRef.current?.getBoundingClientRect()
+      if (rect === undefined) return
+      const width = Math.min(352, window.innerWidth - 24)
+      const centered = rect.left + rect.width / 2 - width / 2
+      setPlacement({
+        left: Math.min(Math.max(12, centered), Math.max(12, window.innerWidth - width - 12)),
+        width,
+        bottom: window.innerHeight - rect.top + 8,
+        maxHeight: Math.max(160, rect.top - 20),
+      })
     }
     document.addEventListener('pointerdown', onPointer, true)
     document.addEventListener('keydown', onKey)
     window.addEventListener('resize', onViewport)
-    window.addEventListener('scroll', onViewport, true)
+    window.visualViewport?.addEventListener('resize', onViewport)
     return () => {
       document.removeEventListener('pointerdown', onPointer, true)
       document.removeEventListener('keydown', onKey)
       window.removeEventListener('resize', onViewport)
-      window.removeEventListener('scroll', onViewport, true)
+      window.visualViewport?.removeEventListener('resize', onViewport)
     }
   }, [open])
 
@@ -279,6 +328,8 @@ function PeakChip(props: DockProps): React.JSX.Element {
         data-ollama-offpeak={state.peak ? 'peak' : 'off-peak'}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={`${headline}: ${label}`}
+        title={label}
         onClick={toggle}
       >
         <ClockIcon />
@@ -290,7 +341,9 @@ function PeakChip(props: DockProps): React.JSX.Element {
               ref={panelRef}
               className="dp-panel"
               role="dialog"
+              aria-modal={false}
               aria-label={headline}
+              tabIndex={-1}
               style={{
                 left: `${String(placement.left)}px`,
                 bottom: `${String(placement.bottom)}px`,

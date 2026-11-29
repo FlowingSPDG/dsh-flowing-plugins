@@ -37,9 +37,11 @@ const CSS = `
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
+  /* The dock has several chips; never shave the credit label to fit. */
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 100%;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-secondary);
   font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
@@ -66,27 +68,69 @@ const CSS = `
   position: fixed;
   z-index: 1100;
   box-sizing: border-box;
-  padding: 12px 14px;
+  padding: 10px 16px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-specific-menu);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  /* Opaque layer: the host's menu token is translucent, and a dense balance
+     card cannot afford conversation text bleeding through its bar. */
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 1.45;
   overflow-y: auto;
+  overscroll-behavior: contain;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
-.oq-panel-head { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
-.oq-panel-head svg { width: 14px; height: 14px; flex: none; color: var(--dsw-alias-label-tertiary); }
+.oq-panel:focus { outline: none; }
+.oq-panel:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.oq-panel-head { display: flex; align-items: center; gap: 6px; min-height: 30px; color: var(--dsw-alias-label-primary); font-weight: 500; }
+.oq-panel-head svg { width: 15px; height: 15px; flex: none; color: var(--dsw-alias-label-tertiary); }
 .oq-panel-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oq-panel-value { margin-left: auto; font-variant-numeric: tabular-nums; }
-.oq-bar { height: 4px; margin: 10px 0 2px; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); overflow: hidden; }
+.oq-bar {
+  height: 6px;
+  margin: 10px 0 2px;
+  border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 18%, transparent);
+  overflow: hidden;
+}
 .oq-bar-fill { height: 100%; border-radius: 999px; background: var(--dsw-alias-state-business-primary); }
 .oq-bar[data-tone='warn'] .oq-bar-fill { background: var(--dsw-alias-state-warn-primary); }
 .oq-bar[data-tone='error'] .oq-bar-fill { background: var(--dsw-alias-state-error-primary); }
+.oq-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 17px;
+}
+.oq-updated { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oq-refresh {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: none;
+  color: var(--dsw-alias-state-business-primary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.oq-refresh svg { width: 13px; height: 13px; flex: none; }
+.oq-refresh:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.oq-refresh:disabled { opacity: 0.55; cursor: default; }
+.oq-refresh:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
 .oq-rows {
   display: grid;
   grid-template-columns: minmax(72px, auto) minmax(0, 1fr);
@@ -99,7 +143,7 @@ const CSS = `
 .oq-rows dt, .oq-rows dd { min-width: 0; margin: 0; }
 .oq-rows dd { color: var(--dsw-alias-label-secondary); text-align: right; font-variant-numeric: tabular-nums; }
 .oq-note { margin: 8px 0 0; color: var(--dsw-alias-label-tertiary); }
-.oq-session { margin-top: 12px; padding-top: 10px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.oq-session { margin-top: 10px; padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
 .oq-session-head { display: flex; align-items: baseline; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
 .oq-rows-plain { margin-top: 6px; padding-top: 0; border-top: 0; }
 `

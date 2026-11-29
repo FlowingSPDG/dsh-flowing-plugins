@@ -72,15 +72,17 @@ still needs the one page reload.
 
 `Provider · Model` in the model trigger, the menu's current value and each
 option (provider quieter, truncating first), plus quiet `provider/model` chips
-under each finished turn, read from its token-usage attribution. No controls, no
-configuration.
+under each finished turn, read from its token-usage attribution. The turn chip
+keeps a visible 1px boundary so the route still reads on the chat surface. No
+controls, no configuration.
 
 ## `model-favorites`
 
-A ★ chip opens a panel of favorites (or the whole catalog under **All**) with
-search, a star per row and per provider, keyboard navigation, and a one-click
-star for the model in use. Picking a row switches the Session model through the
-native `session.selectModel` path; the native menu itself is left alone.
+A ★ chip opens an opaque panel of favorites (or the whole catalog under
+**All**) with search, a star per row and per provider, keyboard navigation, and
+a one-click star for the model in use. Picking a row switches the Session model
+through the native `session.selectModel` path; the native menu itself is left
+alone.
 
 Favorites live in `$DSH_HOME/storages/model-favorites/state.json` (or
 `~/.dsh/...`), served over `GET`/`POST /model-favorites/state`, shared per
@@ -90,10 +92,11 @@ one.
 
 ## `ollama-quota`
 
-Remaining credit (`$50.29/$60.00`); the open card adds the credit bar, period,
-reading time, and this Session's Ollama-only requests, tokens, models and
-estimated USD. A failed refresh keeps the last reading and marks it stale; an
-unconfigured key shows `Ollama 未設定` / `Ollama not set up`.
+Remaining credit (`$50.29`); the chip keeps that one number so a crowded dock
+cannot clip it, and the open 352px card adds the allowance, credit bar, period,
+reading time, a **Refresh** action, and this Session's Ollama-only requests,
+tokens, models and estimated USD. A failed refresh keeps the last reading and
+marks it stale; an unconfigured key shows `Ollama 未設定` / `Ollama not set up`.
 
 The key never reaches the browser: the Host resolves it per call and serves
 `GET api/ollama-quota/balance` and `session?sessionId=…` below the authenticated
@@ -115,9 +118,9 @@ store or `OLLAMA_CLOUD_API_KEY` in the launching environment.
 ## `ollama-offpeak`
 
 The current side and the time left — `ピーク · 1時間23分` / `Peak · 1h23m` — with
-the window, the next change and that change in local time in the card. Peak is
-weekdays 12:00–18:00 UTC; everything else, weekends included, is off-peak. No
-network, no configuration.
+the window, the next change and that change in local time in a 352px card that
+keeps its place while the transcript scrolls. Peak is weekdays 12:00–18:00 UTC;
+everything else, weekends included, is off-peak. No network, no configuration.
 
 > If Ollama Cloud changes the schedule, update `PEAK_START_MINUTES` /
 > `PEAK_END_MINUTES` in [`ollama-offpeak/src/peak.ts`](ollama-offpeak/src/peak.ts).

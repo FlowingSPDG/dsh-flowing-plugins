@@ -147,7 +147,9 @@ const CSS = `
 .mf-panel {
   position: fixed; z-index: 1100; box-sizing: border-box; display: flex; flex-direction: column;
   border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-md, 12px);
-  background: var(--dsw-specific-menu, var(--dsw-alias-bg-overlay));
+  /* The host menu token is translucent; a picker with rows and stars needs an
+     opaque surface so the conversation cannot show through it. */
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
   box-shadow: var(--dsw-elevation-prominent, 0 12px 32px color-mix(in srgb, var(--dsw-alias-label-primary) 16%, transparent));
   color: var(--dsw-alias-label-primary); overflow: hidden;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
@@ -762,6 +764,7 @@ export function createActivity(
             ref={panelRef}
             className="mf-panel"
             role="dialog"
+            aria-modal={false}
             aria-label={t('panel.title')}
             data-model-favorites=""
             style={{
