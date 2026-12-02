@@ -4,6 +4,7 @@
     "types": ["node"]
   },
   "include": [
+    "shared/**/*.ts",
     "*/src/**/*.ts",
     "*/src/**/*.tsx",
     "scripts/**/*.mjs"

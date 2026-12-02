@@ -18,6 +18,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 
+import { COMPOSER_DOCK_WRAP_CSS } from '../../shared/composer-dock.ts'
 import { BalanceChip } from './client/chip.tsx'
 import type { ReadBalance, ReadSessionUsage } from './client/hooks.ts'
 import { en, ja, NS } from './client/locale.ts'
@@ -157,7 +158,7 @@ const CSS = `
 .oq-session[data-ollama-session='loading'] { min-height: 260px; }
 .oq-session-head { display: flex; align-items: baseline; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
 .oq-rows-plain { margin-top: 6px; padding-top: 0; border-top: 0; }
-`
+${COMPOSER_DOCK_WRAP_CSS}`
 
 /**
  * Read this bundle's Host half. The route sits below the page's authenticated

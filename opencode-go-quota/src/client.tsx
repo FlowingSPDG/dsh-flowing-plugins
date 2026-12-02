@@ -29,6 +29,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 
+import { COMPOSER_DOCK_WRAP_CSS } from '../../shared/composer-dock.ts'
 import { UsageChip } from './client/chip.tsx'
 import type { ReadFree, ReadSessionUsage, ReadUsage } from './client/hooks.ts'
 import type { FreeSnapshot, SessionSnapshot, UsageSnapshot } from './wire.ts'
@@ -448,7 +449,7 @@ const CSS = `
   .ogq-ring-track { stroke: CanvasText; opacity: 0.25; }
   .ogq-ring-arc { stroke: Highlight; }
 }
-`
+${COMPOSER_DOCK_WRAP_CSS}`
 
 /**
  * Abort when either the caller's signal aborts (chip unmounted) or the client

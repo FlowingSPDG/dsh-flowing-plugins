@@ -22,6 +22,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 
+import { COMPOSER_DOCK_WRAP_CSS } from '../../shared/composer-dock.ts'
 import { formatRemaining, peakState } from './peak.ts'
 
 /** Locale namespace owned by this bundle. */
@@ -150,7 +151,7 @@ const CSS = `
 }
 .dp-rows dt, .dp-rows dd { min-width: 0; margin: 0; }
 .dp-rows dd { color: var(--dsw-alias-label-secondary); text-align: right; font-variant-numeric: tabular-nums; }
-`
+${COMPOSER_DOCK_WRAP_CSS}`
 
 /** Local wall-clock time of a UTC instant, for the panel. */
 function localClock(at: number): string {

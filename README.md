@@ -19,6 +19,13 @@ themselves; `provider-visibility` labels shipped seats in place;
 `model-favorites` takes `conversation.input.activity`, right after the model
 selector. Copy is Japanese and English.
 
+The Host lays the dock out as one centered row that never wraps, and each chip
+keeps its reading whole, so on a phone the five dock entries are wider than the
+composer and the page scrolls sideways. Every dock bundle therefore carries one
+shared rule ([`shared/composer-dock.ts`](shared/composer-dock.ts)) that lets the
+row wrap: readings stay intact, the page keeps its width, and a viewport wide
+enough for one row is unchanged.
+
 ## Install
 
 Install **one package directory** — the repository root is only the workspace
@@ -181,6 +188,9 @@ no API-key endpoint, so this reports allowance consumption rather than guessing.
   locale/{en,ja}.json  Plugin Manager metadata
   icon.svg             Plugin Manager artwork
 ```
+
+`shared/composer-dock.ts` holds the one dock-wide rule (see above); each client
+entry imports it, so the built bundle still ships it inline.
 
 The browser halves use the host's `--dsw-alias-*` theme tokens only and remove
 every resource they add when the plugin unloads.
