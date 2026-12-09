@@ -4,3 +4,9 @@
       config:
         permission: allow
         timeoutMs: 900000
+    - id: antigravity-agent
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: antigravity
+        toolName: antigravity_agent
+        maxDepth: provider-managed

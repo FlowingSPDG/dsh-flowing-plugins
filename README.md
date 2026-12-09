@@ -7,9 +7,10 @@ built bundles committed, so installing one runs no build and pulls no runtime
 dependency.
 
 A sixth package, [`antigravity/`](antigravity), is not a composer chip: it brings
-Google's Antigravity CLI (`agy`) into the Harness as one `antigravity` tool that
-picks the model and thinking level per call and resumes conversations over the
-Agent Client Protocol, and has no browser half.
+Google's Antigravity CLI (`agy`) into the Harness over the Agent Client Protocol,
+as a live conversation per working directory, exposed both as the `antigravity`
+tool (model and thinking level per call) and as a registered subagent provider
+behind the stock `antigravity_agent` tool. It has no browser half.
 
 | Package | What it adds |
 |---|---|
@@ -18,7 +19,7 @@ Agent Client Protocol, and has no browser half.
 | [`ollama-quota/`](ollama-quota) | Ollama Cloud credit left, and this Session's estimated Ollama spend. |
 | [`ollama-offpeak/`](ollama-offpeak) | Whether Ollama Cloud bills at the peak or off-peak rate right now, and the time left. |
 | [`opencode-go-quota/`](opencode-go-quota) | OpenCode Go usage (5-hour / weekly / monthly), this Session's spend, and a free-model watch. |
-| [`antigravity/`](antigravity) | `antigravity`: hand a task to `agy`, naming the model and thinking level per call, and continue the same conversation by id. |
+| [`antigravity/`](antigravity) | `antigravity` and `antigravity_agent`: hand a task to `agy`, name the model and thinking level per call, continue the live conversation, or delegate through the subagent seam. |
 
 The three quota chips sit in `conversation.composer.dock` and open a card above
 themselves; `provider-visibility` labels shipped seats in place;

@@ -45,6 +45,19 @@ Measured reuse on one workspace: cold turn 5.7 s, next turn in the live
 conversation 3.1 s with correct recall of the previous turn, and `fresh: true`
 13.2 s that correctly remembered nothing.
 
+## Two faces of the same backend
+
+| Surface | Row | Use it when |
+|---|---|---|
+| `antigravity` tool | `@local/antigravity` | The caller wants to name `model` / `effort` per call, start over with `fresh`, or reattach with `session_id`. |
+| `antigravity_agent` subagent tool | `@deepseek-ai/dsh-tool-subagent` with `provider: antigravity` | The caller wants the ordinary subagent seam: a child that shows up in the agent tree and is cancelled with the run, model taken from the provider defaults. |
+
+Both talk to the same registered provider (`ctx.subagents.registerProvider`), so
+both reuse the live conversation for a directory and both honour
+`agentOptions.model` / `agentOptions.reasoningEffort` when a delegator supplies
+them. The provider advertises `agentOptions: true`, `agentPreset: false`,
+`outputSchema: false`, `depthLimit: false`; it does not inherit parent context.
+
 ## Install
 
 ```sh

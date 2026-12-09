@@ -355,6 +355,117 @@ function splitModel(model, families, efforts) {
 	}
 	return { model };
 }
+// antigravity/src/provider.ts
+/**
+* Antigravity as a DeepSeek Harness subagent provider.
+*
+* Registers on `ctx.subagents` under a configurable name, so the stock
+* `@deepseek-ai/dsh-tool-subagent` row — and anything else that delegates
+* through the subagent seam — can start Antigravity children without knowing
+* that an `agy acp` server is behind them. Each run continues the live
+* conversation for its working directory, so the child keeps Antigravity's own
+* context and background work, and it honours `agentOptions.model` /
+* `agentOptions.reasoningEffort` when the caller supplies them.
+*
+* The seam's types live in packages this bundle does not depend on, so the
+* provider is written structurally and narrowed once at registration.
+*
+* @module @local/antigravity/provider
+*/
+/**
+* Join the streamed content blocks into the one task string Antigravity takes.
+*
+* @param blocks - the delegated prompt.
+* @returns concatenated text.
+*/
+function flatten(blocks) {
+	return blocks.filter((block) => block.type === "text" && typeof block.text === "string").map((block) => block.text ?? "").join("\n").trim();
+}
+/**
+* Create the provider object the seam registers.
+*
+* @param config - executable, defaults, and policy.
+* @returns a structural `SubagentProvider`.
+*/
+function createProvider(config) {
+	const name = config.providerName ?? "antigravity";
+	const timeoutMs = config.timeoutMs ?? 9e5;
+	/** Live conversations, so consecutive runs share Antigravity's context. */
+	const conversations = /* @__PURE__ */ new Map();
+	return {
+		name,
+		capabilities: {
+			agentOptions: true,
+			agentPreset: false,
+			outputSchema: false,
+			depthLimit: false
+		},
+		inheritsParentContext: false,
+		async start(request) {
+			const cwd = request.cwd ?? process.cwd();
+			const task = flatten(request.prompt);
+			if (task === "") throw new Error("antigravity: the delegated task was empty");
+			let client = conversations.get(cwd);
+			if (client === void 0 || client.closed) {
+				client = await AcpClient.open({
+					command: config.command,
+					cwd,
+					permission: config.permission ?? "allow",
+					requestTimeoutMs: timeoutMs,
+					openTimeoutMs: 9e4
+				});
+				conversations.set(cwd, client);
+			}
+			const opened = client;
+			const model = request.agentOptions?.model ?? config.model;
+			const effort = request.agentOptions?.reasoningEffort ?? config.effort;
+			const find = (category, fallbackId) => opened.configOptions.find((entry) => entry.category === category) ?? opened.configOptions.find((entry) => entry.id === fallbackId);
+			const modelOption = find("model", "model");
+			const effortOption = find("thought_level", "thought_level");
+			if (model !== void 0 && model !== "" && modelOption !== void 0) {
+				const split = splitModel(model, (modelOption.options ?? []).map((entry) => entry.value), (effortOption?.options ?? []).map((entry) => entry.value));
+				if (split.model !== void 0) await opened.setOption(modelOption.id, split.model);
+				if (split.effort !== void 0 && effortOption !== void 0) await opened.setOption(effortOption.id, split.effort);
+			}
+			if (effort !== void 0 && effortOption !== void 0) {
+				if ((effortOption.options ?? []).map((entry) => entry.value).includes(effort)) await opened.setOption(effortOption.id, effort);
+			}
+			let settled = false;
+			const result = (async () => {
+				try {
+					const turn = await opened.prompt(task);
+					settled = true;
+					return {
+						stopReason: turn.stopReason === "end_turn" ? "completed" : turn.stopReason,
+						output: [{
+							type: "text",
+							text: turn.text
+						}]
+					};
+				} catch (error) {
+					settled = true;
+					return {
+						stopReason: "error",
+						output: [],
+						diagnostic: (error instanceof AcpError ? `Antigravity (${error.stage}): ${error.message}` : error instanceof Error ? error.message : String(error)).slice(0, 4e3)
+					};
+				}
+			})();
+			return {
+				id: `antigravity-${opened.sessionId}`,
+				result,
+				async dispose() {
+					if (!settled) await opened.cancel();
+				}
+			};
+		},
+		/** Close every conversation this provider kept alive. */
+		async close() {
+			for (const client of conversations.values()) await client.close();
+			conversations.clear();
+		}
+	};
+}
 // antigravity/src/index.ts
 /**
 * Host half of Antigravity for DeepSeek Harness.
@@ -442,6 +553,27 @@ function apply(ctx, config = {}) {
 		}
 		conversations.clear();
 	}, "antigravity: live conversations");
+	const provider = createProvider({
+		command,
+		...config.model === void 0 ? {} : { model: config.model },
+		...config.effort === void 0 ? {} : { effort: config.effort },
+		...config.permission === void 0 ? {} : { permission: config.permission },
+		timeoutMs
+	});
+	let registered = false;
+	const registerProvider = (scope) => {
+		if (registered) return;
+		const service = scope.subagents;
+		if (service === void 0) return;
+		service.registerProvider(provider);
+		registered = true;
+	};
+	ctx.inject(["subagents"], (scope) => {
+		registerProvider(scope);
+	});
+	ctx.effect(() => () => {
+		provider.close();
+	}, "antigravity: subagent provider");
 	const serialize = (key, run) => {
 		const next = (turns.get(key) ?? Promise.resolve()).then(run, run);
 		turns.set(key, next.then(() => void 0, () => void 0));

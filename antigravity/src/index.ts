@@ -19,6 +19,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 
 import { AcpClient, AcpError, type AcpPermission } from './acp.ts'
 import { splitModel } from './model.ts'
+import { createProvider } from './provider.ts'
 
 /** Deployment-owned defaults for every call. */
 export interface Config {
@@ -121,6 +122,34 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
     conversations.clear()
   }, 'antigravity: live conversations')
+
+  // Publish the same backend on the subagent seam, so a stock `tool-subagent`
+  // row (or any other delegator) can start Antigravity children by name.
+  const provider = createProvider({
+    command,
+    ...(config.model === undefined ? {} : { model: config.model }),
+    ...(config.effort === undefined ? {} : { effort: config.effort }),
+    ...(config.permission === undefined ? {} : { permission: config.permission }),
+    timeoutMs,
+  })
+  let registered = false
+  const registerProvider = (scope: Context): void => {
+    if (registered) return
+    const service = (scope as unknown as {
+      subagents?: { registerProvider(provider: unknown): void }
+    }).subagents
+    if (service === undefined) return
+    service.registerProvider(provider)
+    registered = true
+  }
+  // Cordis forbids touching an uninjected service, so the registration waits
+  // for the seam instead of probing it eagerly.
+  ctx.inject(['subagents'], (scope) => {
+    registerProvider(scope)
+  })
+  ctx.effect(() => () => {
+    void provider.close()
+  }, 'antigravity: subagent provider')
 
   const serialize = <T>(key: string, run: () => Promise<T>): Promise<T> => {
     const previous = turns.get(key) ?? Promise.resolve()
