@@ -1,80 +1,94 @@
 # Antigravity for DeepSeek Harness
 
-Use Google's [Antigravity CLI](https://antigravity.google/docs/cli) (`agy`) from DeepSeek
-Harness in two shapes:
+Drive Google's [Antigravity CLI](https://antigravity.google/docs/cli) (`agy`) from DeepSeek
+Harness: one tool, `antigravity`, that hands a task to a real Antigravity agent and
+returns its answer.
 
-| Surface | What it is | How the model reaches it |
+```yaml
+antigravity(prompt: "Port the auth middleware to the new client", model: "gemini-4-neon", effort: "xhigh")
+antigravity(prompt: "Now add the tests", session_id: "6f0cf914-…", model: "gemini-4-carbon", effort: "medium")
+```
+
+`model` and `effort` apply to that call; `session_id` continues the same conversation
+on a later call, even after the CLI process is gone.
+
+## Why a custom client and not the ACP subagent backend
+
+The Harness ships `@deepseek-ai/dsh-subagent-acp`, but it declares
+`capabilities.agentOptions: false`, so `tool-subagent` refuses `modelSelection`
+(`provider "antigravity" does not support child model selection`), and a
+delegation is one-shot. The live server is richer than that backend uses:
+
+| ACP surface | Observed on agy 1.5.27 | Used here |
 |---|---|---|
-| `antigravity` subagent tool | The official `agy acp` agent, driven over the Agent Client Protocol as a delegated child | `antigravity(description=…, prompt=…)` |
-| `antigravity_chat` tool | One `agy` conversation you can keep talking to, turn after turn | `antigravity_chat(prompt=…, conversation_id=…)` |
+| `session/new` | returns `sessionId`, `configOptions`, `models.availableModels` | ✅ |
+| `session/set_config_option` | switches `model` and `thought_level`; bad value → `-32602` | ✅ per call |
+| `session/request_permission` | arrives with a **string** id; options `allow`/`deny` | ✅ auto-answered |
+| `session/resume` | restores context without replaying history | ✅ `session_id` |
+| `session/cancel`, `session/close` | notification; close also stops background work | ✅ on abort / dispose |
+| `session/update` | `agent_message_chunk`, `tool_call(_update)`, `usage_update`, … | ✅ answer, tool list, tokens |
 
-Both consume the signed-in Google AI plan's Antigravity quota. Neither is an LLM route: the
-session's own model stays whatever DSH is configured with.
+Measured effect of the selectors on one prompt (`4819 * 733`): `low` spent 1,020
+thinking tokens, `xhigh` spent 3,211 — the setting is real, not cosmetic.
+
+Turns run 6–12 s on a warm session. A cold `session/new` can take longer while
+`agy` refreshes its token; the tool caps that step at 90 s and then says so
+instead of hanging.
 
 ## Install
 
 ```sh
-agy --version                     # 1.5.27 or newer
-agy acp --login                  # or sign in once with an interactive `agy`
-dsh plugin add github:FlowingSPDG/dsh-flowing-plugins#antigravity
+agy --version            # 1.5.27 tested
+agy acp --login          # once; `agy` interactive sign-in is equivalent
+dsh plugin --profile web add github:FlowingSPDG/dsh-flowing-plugins/antigravity
 ```
 
-`agy` must be on the PATH of the process that launched DSH. Override the binary with the
-`command` config of the `antigravity-acp` row when it lives elsewhere, or set
-`DSH_ANTIGRAVITY_BIN` for the chat tool.
+The tool resolves `%LOCALAPPDATA%\agy\bin\agy.exe` on Windows and falls back to
+`agy` on PATH; override with `DSH_ANTIGRAVITY_BIN` or the `command` config.
 
-## Rows
+## Rows and config
 
 ```yaml
-- id: antigravity-acp
-  name: '@deepseek-ai/dsh-subagent-acp'
-  config:
-    providerName: antigravity
-    command: agy
-    args: [acp]
-    permission: allow
-- id: antigravity-subagent-tool
-  name: '@deepseek-ai/dsh-tool-subagent'
-  config:
-    provider: antigravity
-    toolName: antigravity
-    maxDepth: provider-managed
-- id: antigravity-chat
+- id: antigravity
   name: '@local/antigravity'
+  config:
+    permission: allow     # allow | reject — how tool requests are answered
+    timeoutMs: 900000     # per ACP request
+    # command: C:\Users\me\AppData\Local\agy\bin\agy.exe
+    # model: gemini-4-neon
+    # effort: xhigh
 ```
+
+`permission: allow` approves whatever Antigravity asks for. For tighter control,
+leave it at `reject` and grant specific commands in
+`~/.gemini/antigravity-cli/settings.json` under `permissions.allow`
+(`"command(git)"`, `"write_file(src/)"`). Antigravity's own sandbox flag is a
+startup option, not a session mode, so this tool does not toggle it.
 
 ## Quota
 
-`agy` reports `usage` on every JSON run and the CLI shows the live balance in `/usage` and
-`/credits`. Keep overages off so a spent baseline quota never turns into billed AI credits:
-set **AI Credit Overages** to `Never`, or `useG1Credits: false` in
-`~/.gemini/antigravity-cli/settings.json`.
+Every call spends the signed-in Google AI plan's Antigravity quota; `effort:
+xhigh` spends it fastest. Watch `/usage` and `/credits` in the CLI. The account
+setting **AI Credit Overages → Never** is the only reliable stop: `agy` rewrites
+`settings.json` and drops `useG1Credits` in 1.5.27.
 
-## Model selection
+## When it says it cannot open a session
 
-`antigravity_chat` names a model per call (`model: gemini-4-neon-xhigh`), and
-`config.model` fixes a default for the instance. The ACP subagent cannot: the
-backend advertises `capabilities.agentOptions: false`, so turning on
-`modelSelection` for the `antigravity` tool fails the mount with
-`provider "antigravity" does not support child model selection`, and `agy acp`
-accepts no `--model` flag of its own. The delegated child therefore runs on the
-model the CLI itself has selected; pin it once, either with `/model` in the
-terminal or in the settings file:
+`agy acp` keeps its own sign-in, separate from the CLI's. If a call fails with
+`agy did not answer session/new` or the CLI log says *not logged into
+Antigravity*, run `agy acp --login` once (browser flow) and retry.
 
-```json
-{
-  "model": "gemini-4-neon-xhigh"
-}
-```
-
-`agy` validates settings keys strictly, so an unknown key is rejected outright
-and a bad model id silently falls back — check the choice with `/model` after
-writing it.
+Concurrent `agy` processes can race the OAuth refresh: a burst of parallel
+delegations occasionally invalidates the cached token for every process. Run
+them one at a time, or re-login afterwards.
 
 ## Known limits
 
-- The subagent backend executes each delegation once; ACP children accept no follow-up turn.
-  Use `antigravity_chat` with a `conversation_id` when you need an ongoing dialogue.
-- Headless runs have no interactive prompt, so a tool that would ask for confirmation is
-  soft-denied unless `skipPermissions` (chat tool) or `--dangerously-skip-permissions` applies.
-  Prefer explicit `permissions.allow` rules in the Antigravity CLI settings.
+- One turn per call. `session_id` continues the conversation, but the process is
+  closed at the end of each call, so a long-running Antigravity background task
+  does not survive between turns.
+- The answer is plain text plus a tool list. Antigravity's internal reasoning and
+  tool output stay inside its own session; use `session_id` follow-ups to ask
+  about them.
+- `model`/`effort` are applied through the session's own config options, so a
+  model the account cannot use is rejected by `agy` with its own message.

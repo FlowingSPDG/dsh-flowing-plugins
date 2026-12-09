@@ -28,7 +28,7 @@ export interface AgyMessage {
   conversation_id: string
   status: string
   response: string
-  usage?: Record<string, number>
+  usage?: Record<string, number> | undefined
 }
 
 /**

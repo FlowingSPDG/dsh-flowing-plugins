@@ -1,187 +1,407 @@
-import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { defineTool } from "@deepseek-ai/dsh-tools";
-// antigravity/src/agy.ts
+import { spawn } from "node:child_process";
+// antigravity/src/acp.ts
 /**
-* Build the argv for one non-interactive turn.
+* A minimal Agent Client Protocol client for `agy acp`.
 *
-* @param input - the turn to run.
-* @returns arguments for the `agy` executable.
+* The stock Harness ACP backend drives `agy` as a one-shot child and declares
+* `agentOptions: false`, so it cannot name a model. The live server is richer
+* than that: `session/new` returns the model catalog, `session/set_config_option`
+* switches model and thinking level per session (an invalid value comes back as
+* `-32602`), `session/request_permission` asks the client before a tool runs,
+* `session/load` resumes a stored conversation in a fresh process, and every
+* turn streams `session/update` notifications. This module owns only that wire
+* work; it holds no Harness imports so the tool and the tests can share it.
+*
+* @module @local/antigravity/acp
 */
-function buildArgs(input) {
-	const args = [
-		"-p",
-		input.prompt,
-		"--output-format",
-		"json"
-	];
-	if (input.model !== void 0 && input.model !== "") args.push("--model", input.model);
-	if (input.effort !== void 0 && input.effort !== "") args.push("--effort", input.effort);
-	if (input.conversationId !== void 0 && input.conversationId !== "") args.push("--conversation", input.conversationId);
-	if (input.mode !== void 0 && input.mode !== "") args.push("--mode", input.mode);
-	if (input.skipPermissions === true) args.push("--dangerously-skip-permissions");
-	return args;
-}
-/**
-* Read the last JSON message on stdout.
-*
-* `agy` prints one JSON document per turn, but keeps the door open for a
-* preceding banner by scanning from the end for the last parseable line.
-*
-* @param stdout - complete standard output of the process.
-* @returns the parsed message.
-* @throws when no line carries a `response` string.
-*/
-function parseMessage(stdout) {
-	const lines = stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith("{"));
-	for (let index = lines.length - 1; index >= 0; index -= 1) {
-		const line = lines[index] ?? "";
-		try {
-			const parsed = JSON.parse(line);
-			if (typeof parsed.response === "string") return {
-				conversation_id: typeof parsed.conversation_id === "string" ? parsed.conversation_id : "",
-				status: typeof parsed.status === "string" ? parsed.status : "UNKNOWN",
-				response: parsed.response,
-				usage: parsed.usage
-			};
-		} catch {}
+/** Anything the caller must surface as one failure. */
+var AcpError = class extends Error {
+	/** Which step failed: spawn, request, session/new, session/resume, … */
+	stage;
+	/** JSON-RPC code, when the server sent one. */
+	code;
+	constructor(message, stage, code) {
+		super(message);
+		this.name = "AcpError";
+		this.stage = stage;
+		this.code = code;
 	}
-	throw new Error("agy produced no JSON message on stdout");
-}
-// antigravity/src/index.ts
-/**
-* Host half of Antigravity for DeepSeek Harness.
-*
-* Registers `antigravity_chat`, one `agy` conversation the model can keep
-* talking to by passing the returned conversation id back. The companion
-* `antigravity` subagent tool and the ACP provider row come from the bundle
-* patch, which mounts `@deepseek-ai/dsh-subagent-acp`; this host half owns only
-* the tool DSH cannot express as a subagent backend, because the ACP child is
-* one-shot by contract.
-*
-* @module @local/antigravity
-*/
-/** Stable Cordis plugin name. */
-const name = "@local/antigravity";
-/** The chat tool needs the tool registry only. */
-const inject = ["tools"];
-/**
-* Run one `agy` process to completion.
-*
-* @param command - executable to spawn.
-* @param args - argv for that executable.
-* @param cwd - working directory, when the caller pinned one.
-* @param timeoutMs - wall clock ceiling; the process is killed when it expires.
-* @param signal - caller cancellation.
-* @returns streams and exit status.
-*/
-function runAgy(command, args, cwd, timeoutMs, signal) {
-	return new Promise((resolve, reject) => {
-		const child = spawn(command, args, {
-			...cwd === void 0 ? {} : { cwd },
+};
+/** One live `agy acp` process bound to one ACP session. */
+var AcpClient = class AcpClient {
+	#child;
+	#pending = /* @__PURE__ */ new Map();
+	#nextId = 1;
+	#buffer = "";
+	#permission;
+	#requestTimeoutMs;
+	#openTimeoutMs;
+	#closed = false;
+	#sessionId = "";
+	#configOptions = [];
+	#models = [];
+	#canResume = false;
+	constructor(child, options) {
+		this.#child = child;
+		this.#permission = options.permission ?? "allow";
+		this.#requestTimeoutMs = options.requestTimeoutMs ?? 12e4;
+		this.#openTimeoutMs = options.openTimeoutMs ?? 6e4;
+		child.stdout.setEncoding("utf8");
+		child.stdout.on("data", (chunk) => {
+			this.#onData(chunk);
+		});
+		child.stderr.setEncoding("utf8");
+	}
+	/** The ACP session id, also the key for `session/load`. */
+	get sessionId() {
+		return this.#sessionId;
+	}
+	/** The configuration the session currently offers. */
+	get configOptions() {
+		return this.#configOptions;
+	}
+	/** The model catalog this session advertises. */
+	get models() {
+		return this.#models;
+	}
+	/**
+	* Spawn the server, initialize it, and open or resume a session.
+	*
+	* @param options - executable, directory, permission policy, and timeouts.
+	* @param resume - session id to load instead of creating a new session.
+	* @returns the connected client.
+	*/
+	static async open(options, resume) {
+		const child = spawn(options.command, ["acp"], {
+			cwd: options.cwd,
+			env: {
+				...process.env,
+				...options.env
+			},
 			windowsHide: true,
 			stdio: [
-				"ignore",
+				"pipe",
 				"pipe",
 				"pipe"
 			]
 		});
-		let stdout = "";
-		let stderr = "";
-		let settled = false;
-		const finish = (settle) => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timer);
-			signal.removeEventListener("abort", onAbort);
-			settle();
-		};
-		const onAbort = () => {
+		const client = new AcpClient(child, options);
+		try {
+			client.#canResume = (await client.#call("initialize", {
+				protocolVersion: 1,
+				clientCapabilities: {}
+			}, client.#openTimeoutMs)).agentCapabilities?.sessionCapabilities?.["resume"] !== void 0;
+			const reopen = resume !== void 0 && resume !== "";
+			const opened = !reopen ? await client.#call("session/new", {
+				cwd: options.cwd,
+				mcpServers: []
+			}, client.#openTimeoutMs) : client.#canResume ? await client.#call("session/resume", {
+				sessionId: resume,
+				cwd: options.cwd,
+				mcpServers: []
+			}, client.#openTimeoutMs) : await client.#call("session/load", {
+				sessionId: resume,
+				cwd: options.cwd,
+				mcpServers: []
+			}, client.#openTimeoutMs);
+			client.#absorb(opened);
+			if (client.#sessionId === "") throw new AcpError("agy opened no session", reopen ? "session/resume" : "session/new");
+			return client;
+		} catch (error) {
+			client.#closed = true;
 			child.kill();
-			finish(() => reject(/* @__PURE__ */ new Error("antigravity_chat was cancelled")));
+			throw error;
+		}
+	}
+	/**
+	* Switch one offered configuration value, such as the model or thinking level.
+	*
+	* @param configId - `id` from {@link configOptions}.
+	* @param value - one of that option's values.
+	*/
+	async setOption(configId, value) {
+		const result = await this.#call("session/set_config_option", {
+			sessionId: this.#sessionId,
+			configId,
+			value
+		});
+		this.#absorb(result);
+	}
+	/**
+	* Run one turn and collect its streamed answer.
+	*
+	* @param text - the user turn.
+	* @param onChunk - optional incremental text callback.
+	* @returns the terminal turn.
+	*/
+	async prompt(text, onChunk) {
+		let answer = "";
+		const tools = /* @__PURE__ */ new Map();
+		const previous = this.#updateListener;
+		this.#updateListener = (update) => {
+			const kind = update["sessionUpdate"];
+			if (kind === "agent_message_chunk") {
+				const content = update["content"];
+				const chunk = typeof content?.text === "string" ? content.text : "";
+				if (chunk !== "") {
+					answer += chunk;
+					onChunk?.(chunk);
+				}
+			} else if (kind === "tool_call" || kind === "tool_call_update") {
+				const id = String(update["toolCallId"] ?? "");
+				if (id !== "") tools.set(id, {
+					toolCallId: id,
+					name: String(update["name"] ?? tools.get(id)?.name ?? "tool"),
+					title: typeof update["title"] === "string" ? update["title"] : tools.get(id)?.title,
+					status: typeof update["status"] === "string" ? update["status"] : tools.get(id)?.status
+				});
+			} else if (kind === "config_option_update") this.#absorb({ configOptions: update["configOptions"] });
 		};
-		const timer = setTimeout(() => {
-			child.kill();
-			finish(() => reject(/* @__PURE__ */ new Error(`agy did not finish within ${timeoutMs} ms`)));
-		}, timeoutMs);
-		if (signal.aborted) {
-			onAbort();
+		try {
+			const result = await this.#call("session/prompt", {
+				sessionId: this.#sessionId,
+				prompt: [{
+					type: "text",
+					text
+				}]
+			});
+			return {
+				text: answer,
+				stopReason: typeof result.stopReason === "string" ? result.stopReason : "unknown",
+				usage: result.usage,
+				tools: [...tools.values()]
+			};
+		} finally {
+			this.#updateListener = previous;
+		}
+	}
+	/** Ask the agent to stop the running turn. */
+	async cancel() {
+		if (this.#closed) return;
+		this.#write({
+			jsonrpc: "2.0",
+			method: "session/cancel",
+			params: { sessionId: this.#sessionId }
+		});
+	}
+	/** Close the session and end the process. */
+	async close() {
+		if (this.#closed) return;
+		this.#closed = true;
+		try {
+			this.#write({
+				jsonrpc: "2.0",
+				method: "session/close",
+				params: { sessionId: this.#sessionId }
+			});
+		} catch {}
+		this.#child.kill();
+		for (const { reject } of this.#pending.values()) reject(new AcpError("agy acp closed", "close"));
+		this.#pending.clear();
+	}
+	#updateListener;
+	#absorb(message) {
+		if (typeof message !== "object" || message === null) return;
+		const value = message;
+		if (typeof value.sessionId === "string") this.#sessionId = value.sessionId;
+		if (Array.isArray(value.configOptions)) this.#configOptions = value.configOptions;
+		const available = value.models?.availableModels;
+		if (Array.isArray(available)) this.#models = available;
+	}
+	#write(message) {
+		this.#child.stdin.write(`${JSON.stringify(message)}\n`);
+	}
+	#call(method, params, timeoutMs) {
+		const id = this.#nextId++;
+		const limit = timeoutMs ?? this.#requestTimeoutMs;
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => {
+				this.#pending.delete(id);
+				reject(new AcpError(`agy did not answer ${method} within ${limit} ms`, method));
+			}, limit);
+			this.#pending.set(id, {
+				resolve: (value) => {
+					clearTimeout(timer);
+					resolve(value);
+				},
+				reject: (error) => {
+					clearTimeout(timer);
+					reject(error);
+				}
+			});
+			try {
+				this.#write({
+					jsonrpc: "2.0",
+					id,
+					method,
+					params
+				});
+			} catch (error) {
+				clearTimeout(timer);
+				this.#pending.delete(id);
+				reject(error instanceof Error ? error : new Error(String(error)));
+			}
+		});
+	}
+	#onData(chunk) {
+		this.#buffer += chunk;
+		let index = this.#buffer.indexOf("\n");
+		while (index >= 0) {
+			const line = this.#buffer.slice(0, index).trim();
+			this.#buffer = this.#buffer.slice(index + 1);
+			if (line !== "") this.#onLine(line);
+			index = this.#buffer.indexOf("\n");
+		}
+	}
+	#onLine(line) {
+		let message;
+		try {
+			message = JSON.parse(line);
+		} catch {
 			return;
 		}
-		signal.addEventListener("abort", onAbort, { once: true });
-		child.stdout?.setEncoding("utf8");
-		child.stdout?.on("data", (chunk) => {
-			stdout += chunk;
+		const id = message["id"];
+		const method = message["method"];
+		if (typeof method === "string") {
+			if (typeof id === "number" || typeof id === "string") this.#onRequest(id, method, message["params"]);
+			else if (typeof message["params"] === "object" && message["params"] !== null) {
+				const update = message["params"]["update"];
+				if (typeof update === "object" && update !== null) this.#updateListener?.(update);
+			}
+			return;
+		}
+		if (typeof id !== "number") return;
+		const pending = this.#pending.get(id);
+		if (pending === void 0) return;
+		this.#pending.delete(id);
+		const error = message["error"];
+		if (error !== void 0) {
+			pending.reject(new AcpError(error.message ?? "agy rejected the request", "request", error.code));
+			return;
+		}
+		pending.resolve(message["result"]);
+	}
+	#onRequest(id, method, params) {
+		if (method === "session/request_permission") {
+			const options = params.options ?? [];
+			const wanted = this.#permission === "allow" ? "allow" : "reject";
+			const chosen = options.find((option) => option.kind === `${wanted}_once`) ?? options.find((option) => (option.optionId ?? "").startsWith(wanted)) ?? options[0];
+			this.#write({
+				jsonrpc: "2.0",
+				id,
+				result: { outcome: {
+					outcome: "selected",
+					optionId: chosen?.optionId ?? ""
+				} }
+			});
+			return;
+		}
+		this.#write({
+			jsonrpc: "2.0",
+			id,
+			error: {
+				code: -32601,
+				message: `unsupported client method ${method}`
+			}
 		});
-		child.stderr?.setEncoding("utf8");
-		child.stderr?.on("data", (chunk) => {
-			stderr += chunk;
-		});
-		child.on("error", (error) => {
-			finish(() => reject(error));
-		});
-		child.on("close", (code) => {
-			finish(() => resolve({
-				stdout,
-				stderr,
-				code
-			}));
-		});
-	});
+	}
+};
+// antigravity/src/model.ts
+/**
+* Model-selector mapping shared by the tool and the tests.
+*
+* `agy acp` offers a model *family* (`gemini-4-neon`) and a separate thinking
+* level (`thought_level`), while `agy models` prints one id per combination
+* (`gemini-4-neon-xhigh`). A caller may name either, so this splits a suffixed
+* id into the pair the session selectors take.
+*
+* @module @local/antigravity/model
+*/
+/**
+* Map a requested model onto the two session selectors.
+*
+* @param model - the requested model family or full model id.
+* @param families - the values the live session offers for `model`.
+* @param efforts - the values the live session offers for the thinking level.
+* @returns the family and thinking level to apply, omitting what does not apply.
+*/
+function splitModel(model, families, efforts) {
+	if (families.includes(model)) return { model };
+	for (const effort of efforts) {
+		const suffix = `-${effort}`;
+		if (!model.endsWith(suffix)) continue;
+		const family = model.slice(0, -suffix.length);
+		if (families.includes(family)) return {
+			model: family,
+			effort
+		};
+	}
+	return { model };
+}
+// antigravity/src/index.ts
+/** Stable Cordis plugin name. */
+const name = "@local/antigravity";
+/** The tool needs the tool registry only. */
+const inject = ["tools"];
+/**
+* Resolve the CLI the installer places on Windows, falling back to PATH.
+*
+* @returns an absolute executable when the default install exists.
+*/
+function defaultBinary() {
+	const local = process.env["LOCALAPPDATA"];
+	if (process.platform === "win32" && local !== void 0) {
+		const candidate = `${local}\\agy\\bin\\agy.exe`;
+		if (existsSync(candidate)) return candidate;
+	}
+	return "agy";
 }
 /**
-* Mount the chat tool.
+* Mount the Antigravity tool.
 *
 * @param ctx - the plugin context.
 * @param config - deployment defaults.
 */
 function apply(ctx, config = {}) {
-	const command = config.command ?? process.env["DSH_ANTIGRAVITY_BIN"] ?? "agy";
-	const timeoutMs = config.timeoutMs ?? 12e5;
+	const command = config.command ?? process.env["DSH_ANTIGRAVITY_BIN"] ?? defaultBinary();
+	const timeoutMs = config.timeoutMs ?? 9e5;
 	ctx.tools.register(defineTool({
-		name: "antigravity_chat",
-		description: "Talk to Google Antigravity (agy) and keep the dialogue going. Each call runs one turn of a real Antigravity CLI conversation; pass the returned conversation_id to continue that same conversation, so follow-up questions keep the earlier context. Use it when the work needs Antigravity's own agent, its Gemini 4/Claude models, or its Google AI plan quota. It is not a chat route for this session: your own model, tools, and workspace stay unchanged.",
+		name: "antigravity",
+		description: "Hand one task to Google Antigravity (agy), a separate agent with its own tools and its own Google AI plan quota, and get its answer back. Name the model with `model` (gemini-4-neon, gemini-4-carbon, gemini-pro-orchestrator-neon, claude-opus-5-5, …) and the thinking level with `effort`; leave them out to inherit the Antigravity CLI default. Pass `session_id` from an earlier call to continue that same conversation, so follow-up questions keep the earlier context. This is not a chat route for this session: your own model, tools, and workspace stay unchanged.",
 		parameters: {
 			prompt: {
 				type: "string",
 				required: true,
-				description: "The turn to send."
-			},
-			conversation_id: {
-				type: "string",
-				description: "Conversation to continue, from an earlier call. Omit to start a new one."
+				description: "The task or turn to send."
 			},
 			model: {
 				type: "string",
-				description: "Model id from `agy models`, for example gemini-4-neon-xhigh."
+				description: "Model family (gemini-4-neon) or full id (gemini-4-neon-xhigh)."
 			},
 			effort: {
 				type: "string",
 				enum: [
-					"none",
 					"low",
 					"medium",
 					"high",
-					"xhigh",
-					"max"
+					"xhigh"
 				],
-				description: "Thinking level for this turn, when the model supports it."
-			},
-			mode: {
-				type: "string",
-				enum: [
-					"accept-edits",
-					"auto",
-					"plan"
-				],
-				description: "Execution mode for this turn: edit, act, or plan only."
+				description: "Thinking level, when the model offers one."
 			},
 			cwd: {
 				type: "string",
 				description: "Absolute directory Antigravity works in."
 			},
-			skip_permissions: {
-				type: "boolean",
-				description: "Approve every Antigravity tool request without prompting. Use sparingly."
+			session_id: {
+				type: "string",
+				description: "Conversation to continue, from an earlier call. Omit to start a new one."
+			},
+			permission: {
+				type: "string",
+				enum: ["allow", "reject"],
+				description: "Answer Antigravity tool requests for this call; defaults to the deployment setting."
 			}
 		},
 		output: {
@@ -194,15 +414,29 @@ function apply(ctx, config = {}) {
 						required: true,
 						description: "The assistant turn."
 					},
-					conversation_id: {
+					session_id: {
 						type: "string",
 						required: true,
-						description: "Conversation to pass back on the next call."
+						description: "Pass this back to continue the conversation."
 					},
-					status: {
+					stop_reason: {
 						type: "string",
 						required: true,
-						description: "Terminal status reported by agy."
+						description: "Why the turn ended."
+					},
+					tools: {
+						type: "array",
+						required: true,
+						items: { type: "string" },
+						description: "Antigravity tools that ran during the turn."
+					},
+					thought_tokens: {
+						type: "number",
+						required: true
+					},
+					output_tokens: {
+						type: "number",
+						required: true
 					}
 				}
 			},
@@ -212,23 +446,55 @@ function apply(ctx, config = {}) {
 			}]
 		},
 		async execute(args, exec) {
-			const model = args.model ?? config.model;
-			const mode = args.mode ?? config.mode;
-			const skipPermissions = args.skip_permissions === true || config.skipPermissions === true;
-			const argv = buildArgs({
-				prompt: args.prompt,
-				...model === void 0 ? {} : { model },
-				...mode === void 0 ? {} : { mode },
-				...args.effort === void 0 ? {} : { effort: args.effort },
-				...args.conversation_id === void 0 ? {} : { conversationId: args.conversation_id },
-				...skipPermissions ? { skipPermissions } : {}
-			});
-			const outcome = await runAgy(command, argv, args.cwd, timeoutMs, exec.signal);
-			if (outcome.code !== 0) {
-				const detail = outcome.stderr.trim().slice(0, 2e3) || outcome.stdout.trim().slice(0, 2e3);
-				throw new Error(`agy exited with code ${String(outcome.code)}: ${detail}`);
+			const cwd = args.cwd ?? process.cwd();
+			let client;
+			let abort;
+			try {
+				client = await AcpClient.open({
+					command,
+					cwd,
+					permission: args.permission ?? config.permission ?? "allow",
+					requestTimeoutMs: timeoutMs,
+					openTimeoutMs: 9e4
+				}, args.session_id);
+				const opened = client;
+				abort = () => {
+					opened.cancel();
+				};
+				exec.signal.addEventListener("abort", abort, { once: true });
+				const find = (category, fallbackId) => opened.configOptions.find((entry) => entry.category === category) ?? opened.configOptions.find((entry) => entry.id === fallbackId);
+				const modelOption = find("model", "model");
+				const effortOption = find("thought_level", "thought_level");
+				const families = (modelOption?.options ?? []).map((entry) => entry.value);
+				const efforts = (effortOption?.options ?? []).map((entry) => entry.value);
+				const requested = args.model ?? config.model;
+				if (requested !== void 0 && requested !== "") {
+					const split = splitModel(requested, families, efforts);
+					if (split.model !== void 0 && modelOption !== void 0) await opened.setOption(modelOption.id, split.model);
+					if (split.effort !== void 0 && effortOption !== void 0) await opened.setOption(effortOption.id, split.effort);
+				}
+				const effort = args.effort ?? config.effort;
+				if (effort !== void 0 && effortOption !== void 0 && efforts.includes(effort)) await opened.setOption(effortOption.id, effort);
+				const turn = await opened.prompt(args.prompt);
+				const usage = turn.usage ?? {};
+				return {
+					response: turn.text,
+					session_id: opened.sessionId,
+					stop_reason: turn.stopReason,
+					tools: turn.tools.map((tool) => tool.title ?? tool.name),
+					thought_tokens: usage["thoughtTokens"] ?? 0,
+					output_tokens: usage["outputTokens"] ?? 0
+				};
+			} catch (error) {
+				if (error instanceof AcpError) {
+					const hint = error.stage === "session/new" || error.stage === "session/resume" || error.stage === "session/load" ? " The Antigravity CLI has no ACP session: run `agy acp --login` once, then retry." : "";
+					throw new Error(`Antigravity (${error.stage}): ${error.message}.${hint}`);
+				}
+				throw error;
+			} finally {
+				if (abort !== void 0) exec.signal.removeEventListener("abort", abort);
+				await client?.close();
 			}
-			return parseMessage(outcome.stdout);
 		}
 	}));
 }

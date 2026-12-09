@@ -1,18 +1,6 @@
 - insert:
-    - id: antigravity-acp
-      name: '@deepseek-ai/dsh-subagent-acp'
-      config:
-        providerName: antigravity
-        command: agy
-        args:
-          - acp
-        permission: allow
-        disposeGraceMs: 5000
-    - id: antigravity-subagent-tool
-      name: '@deepseek-ai/dsh-tool-subagent'
-      config:
-        provider: antigravity
-        toolName: antigravity
-        maxDepth: provider-managed
-    - id: antigravity-chat
+    - id: antigravity
       name: '@local/antigravity'
+      config:
+        permission: allow
+        timeoutMs: 900000

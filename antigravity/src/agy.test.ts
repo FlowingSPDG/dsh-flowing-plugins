@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { buildArgs, parseMessage } from './agy.ts'
+import { splitModel } from './model.ts'
 
 test('buildArgs covers a bare turn', () => {
   assert.deepEqual(buildArgs({ prompt: 'hello' }), ['-p', 'hello', '--output-format', 'json'])
@@ -47,4 +48,23 @@ test('parseMessage skips noise before the document', () => {
 
 test('parseMessage rejects a run without a json document', () => {
   assert.throws(() => parseMessage('error: not signed in'), /no JSON message/)
+})
+
+test('splitModel keeps a family the session offers', () => {
+  assert.deepEqual(splitModel('gemini-4-neon', ['gemini-4-neon', 'gemini-4-carbon'], ['low', 'high']), {
+    model: 'gemini-4-neon',
+  })
+})
+
+test('splitModel turns a suffixed id into a family plus thinking level', () => {
+  assert.deepEqual(
+    splitModel('gemini-4-neon-xhigh', ['gemini-4-neon', 'gemini-4-carbon'], ['low', 'medium', 'high', 'xhigh']),
+    { model: 'gemini-4-neon', effort: 'xhigh' },
+  )
+})
+
+test('splitModel leaves an unknown id alone so agy can reject it', () => {
+  assert.deepEqual(splitModel('gemini-9-imaginary', ['gemini-4-neon'], ['low']), {
+    model: 'gemini-9-imaginary',
+  })
 })
