@@ -537,6 +537,11 @@ function apply(ctx, config = {}) {
 				let client;
 				let abort;
 				try {
+					const parked = conversations.get(key);
+					if (parked?.idle !== void 0) {
+						clearTimeout(parked.idle);
+						parked.idle = void 0;
+					}
 					client = await connect(key, cwd, explicit);
 					const opened = client;
 					abort = () => {
@@ -581,6 +586,8 @@ function apply(ctx, config = {}) {
 					throw error;
 				} finally {
 					if (abort !== void 0) exec.signal.removeEventListener("abort", abort);
+					const finished = conversations.get(key);
+					if (finished !== void 0) scheduleIdle(key, finished);
 				}
 			});
 		}

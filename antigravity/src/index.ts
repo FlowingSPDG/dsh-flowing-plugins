@@ -196,6 +196,12 @@ export function apply(ctx: Context, config: Config = {}): void {
         let client: AcpClient | undefined
         let abort: (() => void) | undefined
         try {
+          // A turn can outlive the idle window; hold the reaper off until it ends.
+          const parked = conversations.get(key)
+          if (parked?.idle !== undefined) {
+            clearTimeout(parked.idle)
+            parked.idle = undefined
+          }
           client = await connect(key, cwd, explicit)
           const opened = client
           abort = (): void => {
@@ -259,6 +265,8 @@ export function apply(ctx: Context, config: Config = {}): void {
           throw error
         } finally {
           if (abort !== undefined) exec.signal.removeEventListener('abort', abort)
+          const finished = conversations.get(key)
+          if (finished !== undefined) scheduleIdle(key, finished)
         }
       })
     },
