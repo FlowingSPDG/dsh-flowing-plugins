@@ -7,8 +7,9 @@ built bundles committed, so installing one runs no build and pulls no runtime
 dependency.
 
 A sixth package, [`antigravity/`](antigravity), is not a composer chip: it brings
-Google's Antigravity CLI (`agy`) into the Harness as a delegated subagent
-provider plus a multi-turn chat tool, and has no browser half.
+Google's Antigravity CLI (`agy`) into the Harness as one `antigravity` tool that
+picks the model and thinking level per call and resumes conversations over the
+Agent Client Protocol, and has no browser half.
 
 | Package | What it adds |
 |---|---|
@@ -17,7 +18,7 @@ provider plus a multi-turn chat tool, and has no browser half.
 | [`ollama-quota/`](ollama-quota) | Ollama Cloud credit left, and this Session's estimated Ollama spend. |
 | [`ollama-offpeak/`](ollama-offpeak) | Whether Ollama Cloud bills at the peak or off-peak rate right now, and the time left. |
 | [`opencode-go-quota/`](opencode-go-quota) | OpenCode Go usage (5-hour / weekly / monthly), this Session's spend, and a free-model watch. |
-| [`antigravity/`](antigravity) | `antigravity`: delegate to `agy` over the Agent Client Protocol; `antigravity_chat`: one `agy` conversation, turn after turn. |
+| [`antigravity/`](antigravity) | `antigravity`: hand a task to `agy`, naming the model and thinking level per call, and continue the same conversation by id. |
 
 The three quota chips sit in `conversation.composer.dock` and open a card above
 themselves; `provider-visibility` labels shipped seats in place;
@@ -66,8 +67,8 @@ done
 `antigravity` needs the CLI itself: install it from
 [antigravity.google](https://antigravity.google/docs/getting-started/), run
 `agy acp --login` once, and keep `agy` on the PATH of the process that launches
-DSH. Its bundle pins `@deepseek-ai/dsh-subagent-acp` to the DSH release it was
-tested with; the plugin manager rejects a mismatched pair instead of loading it.
+DSH. It depends on no Harness package beyond the tool registry, so a DSH upgrade
+cannot strand it on a pinned subagent backend.
 
 Remove one with `dsh plugin --profile web remove @local/ollama-quota`. A local
 directory installs as a `link:`, so rebuilding updates it without reinstalling.
