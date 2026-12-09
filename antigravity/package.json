@@ -1,0 +1,17 @@
+{
+  "name": "@local/antigravity",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Google Antigravity (agy) for DeepSeek Harness: an ACP subagent provider and a multi-turn chat tool.",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": ["dist", "cordis.patch.yml", "README.md"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" }
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-subagent-acp": "0.2.3-alpha.3"
+  }
+}

@@ -4,3 +4,4 @@ packages:
   - ollama-quota
   - opencode-go-quota
   - model-favorites
+  - antigravity

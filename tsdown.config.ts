@@ -10,6 +10,8 @@ import { defineConfig, type UserConfig } from 'tsdown'
 interface PackageSpec {
   dir: string
   name: string
+  /** Browser half to emit; a host-only package omits `src/client.tsx`. */
+  client?: boolean
 }
 
 const PACKAGES: PackageSpec[] = [
@@ -18,6 +20,7 @@ const PACKAGES: PackageSpec[] = [
   { dir: 'model-favorites', name: '@local/model-favorites' },
   { dir: 'ollama-quota', name: '@local/ollama-quota' },
   { dir: 'opencode-go-quota', name: '@local/opencode-go-quota' },
+  { dir: 'antigravity', name: '@local/antigravity', client: false },
 ]
 
 /** Modules the browser module table already provides (baseline singletons). */
@@ -72,5 +75,5 @@ export default defineConfig(
       .map((part) => part.trim())
       .filter((part) => part !== '')
     return only.length === 0 ? PACKAGES : PACKAGES.filter((spec) => only.includes(spec.dir))
-  })().flatMap((spec) => [host(spec), client(spec)]),
+  })().flatMap((spec) => (spec.client === false ? [host(spec)] : [host(spec), client(spec)])),
 )
