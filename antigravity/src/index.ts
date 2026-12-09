@@ -1,19 +1,20 @@
 /**
  * Host half of Antigravity for DeepSeek Harness.
  *
- * Registers one model-facing tool, `antigravity`, that runs a real Google
- * Antigravity (agy) conversation over the Agent Client Protocol and returns its
- * answer. Unlike the stock Harness ACP subagent backend — one-shot, and
- * `agentOptions: false`, so it cannot name a model — this tool drives the
- * session itself: it picks the model and thinking level per call through
- * `session/set_config_option`, answers permission requests, streams the turn,
- * and can resume a stored conversation by id on a later call.
+ * Registers one model-facing tool, `antigravity`, that hands a task to a real
+ * Google Antigravity (agy) agent and returns its answer. Unlike the stock Harness
+ * ACP subagent backend — one-shot, and `agentOptions: false`, so it cannot name a
+ * model — this tool drives the session itself: it picks the model and thinking
+ * level per call through `session/set_config_option`, answers permission
+ * requests, streams the turn, and keeps **one live conversation per working
+ * directory** so later calls (from any Session in this process) continue the same
+ * dialogue and Antigravity's own background work keeps running between them.
  *
  * @module @local/antigravity
  */
 
-import type { Context } from '@deepseek-ai/cordis'
 import { existsSync } from 'node:fs'
+import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
 import { AcpClient, AcpError, type AcpPermission } from './acp.ts'
@@ -21,7 +22,7 @@ import { splitModel } from './model.ts'
 
 /** Deployment-owned defaults for every call. */
 export interface Config {
-  /** `agy` executable; defaults to `DSH_ANTIGRAVITY_BIN` then `agy`. */
+  /** `agy` executable; defaults to `DSH_ANTIGRAVITY_BIN` then the Windows install. */
   command?: string
   /** Default model family, such as `gemini-4-neon`. */
   model?: string
@@ -29,8 +30,10 @@ export interface Config {
   effort?: string
   /** How to answer Antigravity tool requests; defaults to `allow`. */
   permission?: AcpPermission
-  /** Per-request ceiling in milliseconds. */
+  /** Ceiling for one turn in milliseconds. */
   timeoutMs?: number
+  /** Close an idle conversation after this long; defaults to 30 minutes. */
+  idleTimeoutMs?: number
 }
 
 /** Stable Cordis plugin name. */
@@ -38,6 +41,12 @@ export const name = '@local/antigravity'
 
 /** The tool needs the tool registry only. */
 export const inject = ['tools']
+
+/** One live Antigravity conversation held between calls. */
+interface Conversation {
+  client: AcpClient
+  idle: ReturnType<typeof setTimeout> | undefined
+}
 
 /**
  * Resolve the CLI the installer places on Windows, falling back to PATH.
@@ -53,7 +62,6 @@ function defaultBinary(): string {
   return 'agy'
 }
 
-
 /**
  * Mount the Antigravity tool.
  *
@@ -63,11 +71,68 @@ function defaultBinary(): string {
 export function apply(ctx: Context, config: Config = {}): void {
   const command = config.command ?? process.env['DSH_ANTIGRAVITY_BIN'] ?? defaultBinary()
   const timeoutMs = config.timeoutMs ?? 15 * 60 * 1000
+  const idleTimeoutMs = config.idleTimeoutMs ?? 30 * 60 * 1000
+
+  /** Live conversations, keyed by working directory or explicit session id. */
+  const conversations = new Map<string, Conversation>()
+  /** One serialized turn per key: agy accepts a single prompt at a time. */
+  const turns = new Map<string, Promise<unknown>>()
+  let freshCounter = 0
+
+  const scheduleIdle = (key: string, conversation: Conversation): void => {
+    if (conversation.idle !== undefined) clearTimeout(conversation.idle)
+    conversation.idle = setTimeout(() => {
+      conversations.delete(key)
+      void conversation.client.close()
+    }, idleTimeoutMs)
+    conversation.idle.unref?.()
+  }
+
+  const connect = async (key: string, cwd: string, resume?: string): Promise<AcpClient> => {
+    const existing = conversations.get(key)
+    if (existing !== undefined && !existing.client.closed) {
+      scheduleIdle(key, existing)
+      return existing.client
+    }
+    if (existing !== undefined) {
+      conversations.delete(key)
+      void existing.client.close()
+    }
+    const client = await AcpClient.open(
+      {
+        command,
+        cwd,
+        permission: config.permission ?? 'allow',
+        requestTimeoutMs: timeoutMs,
+        openTimeoutMs: 90_000,
+      },
+      resume,
+    )
+    const conversation: Conversation = { client, idle: undefined }
+    conversations.set(key, conversation)
+    scheduleIdle(key, conversation)
+    return client
+  }
+
+  ctx.effect(() => () => {
+    for (const conversation of conversations.values()) {
+      if (conversation.idle !== undefined) clearTimeout(conversation.idle)
+      void conversation.client.close()
+    }
+    conversations.clear()
+  }, 'antigravity: live conversations')
+
+  const serialize = <T>(key: string, run: () => Promise<T>): Promise<T> => {
+    const previous = turns.get(key) ?? Promise.resolve()
+    const next = previous.then(run, run)
+    turns.set(key, next.then(() => undefined, () => undefined))
+    return next
+  }
 
   ctx.tools.register(defineTool({
     name: 'antigravity',
     description:
-      'Hand one task to Google Antigravity (agy), a separate agent with its own tools and its own Google AI plan quota, and get its answer back. Name the model with `model` (gemini-4-neon, gemini-4-carbon, gemini-pro-orchestrator-neon, claude-opus-5-5, …) and the thinking level with `effort`; leave them out to inherit the Antigravity CLI default. Pass `session_id` from an earlier call to continue that same conversation, so follow-up questions keep the earlier context. This is not a chat route for this session: your own model, tools, and workspace stay unchanged.',
+      'Hand one task to Google Antigravity (agy), a separate agent with its own tools and its own Google AI plan quota, and get its answer back. Antigravity keeps one live conversation per working directory: call it again with no arguments beyond `prompt` and you continue that same conversation, so its earlier context and its background work carry over. Name the model with `model` (gemini-4-neon, gemini-4-carbon, gemini-pro-orchestrator-neon, claude-opus-5-5, …) and the thinking level with `effort`; omit them to inherit what the conversation already uses. Use `fresh: true` to start a new conversation, or `session_id` to continue one you recorded earlier. This is not a chat route for this session: your own model, tools, and workspace stay unchanged.',
     parameters: {
       prompt: { type: 'string', required: true, description: 'The task or turn to send.' },
       model: {
@@ -82,7 +147,11 @@ export function apply(ctx: Context, config: Config = {}): void {
       cwd: { type: 'string', description: 'Absolute directory Antigravity works in.' },
       session_id: {
         type: 'string',
-        description: 'Conversation to continue, from an earlier call. Omit to start a new one.',
+        description: 'Conversation to continue, from an earlier call. Omit to reuse this directory\'s conversation.',
+      },
+      fresh: {
+        type: 'boolean',
+        description: 'Start a new conversation instead of continuing the one for this directory.',
       },
       permission: {
         type: 'string',
@@ -99,7 +168,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           session_id: {
             type: 'string',
             required: true,
-            description: 'Pass this back to continue the conversation.',
+            description: 'Pass this back with `session_id` to continue the conversation later.',
           },
           stop_reason: { type: 'string', required: true, description: 'Why the turn ended.' },
           tools: {
@@ -116,70 +185,82 @@ export function apply(ctx: Context, config: Config = {}): void {
     },
     async execute(args, exec) {
       const cwd = args.cwd ?? process.cwd()
-      let client: AcpClient | undefined
-      let abort: (() => void) | undefined
-      try {
-        client = await AcpClient.open(
-          {
-            command,
-            cwd,
-            permission: (args.permission ?? config.permission ?? 'allow') as AcpPermission,
-            requestTimeoutMs: timeoutMs,
-            openTimeoutMs: 90_000,
-          },
-          args.session_id,
-        )
-        const opened = client
-        abort = (): void => {
-          void opened.cancel()
-        }
-        exec.signal.addEventListener('abort', abort, { once: true })
-        // Match on category: agy names the ids itself, and third-party adapters
-        // ship their own spellings, so the id is only a fallback.
-        const find = (category: string, fallbackId: string) =>
-          opened.configOptions.find((entry) => entry.category === category) ??
-          opened.configOptions.find((entry) => entry.id === fallbackId)
-        const modelOption = find('model', 'model')
-        const effortOption = find('thought_level', 'thought_level')
-        const families = (modelOption?.options ?? []).map((entry) => entry.value)
-        const efforts = (effortOption?.options ?? []).map((entry) => entry.value)
-        const requested = args.model ?? config.model
-        if (requested !== undefined && requested !== '') {
-          const split = splitModel(requested, families, efforts)
-          if (split.model !== undefined && modelOption !== undefined) {
-            await opened.setOption(modelOption.id, split.model)
-          }
-          if (split.effort !== undefined && effortOption !== undefined) {
-            await opened.setOption(effortOption.id, split.effort)
-          }
-        }
-        const effort = args.effort ?? config.effort
-        if (effort !== undefined && effortOption !== undefined && efforts.includes(effort)) {
-          await opened.setOption(effortOption.id, effort)
-        }
+      const explicit = args.session_id
+      const key = explicit !== undefined && explicit !== ''
+        ? `id:${explicit}`
+        : args.fresh === true
+          ? `new:${cwd}:${freshCounter++}`
+          : `cwd:${cwd}`
 
-        const turn = await opened.prompt(args.prompt)
-        const usage = turn.usage ?? {}
-        return {
-          response: turn.text,
-          session_id: opened.sessionId,
-          stop_reason: turn.stopReason,
-          tools: turn.tools.map((tool) => tool.title ?? tool.name),
-          thought_tokens: usage['thoughtTokens'] ?? 0,
-          output_tokens: usage['outputTokens'] ?? 0,
+      return serialize(key, async () => {
+        let client: AcpClient | undefined
+        let abort: (() => void) | undefined
+        try {
+          client = await connect(key, cwd, explicit)
+          const opened = client
+          abort = (): void => {
+            void opened.cancel()
+          }
+          exec.signal.addEventListener('abort', abort, { once: true })
+
+          if (args.permission !== undefined) {
+            // Per-call policy outranks the deployment default for this turn.
+            opened.setPermission(args.permission)
+          }
+
+          // Match on category: agy names the ids itself, and third-party adapters
+          // ship their own spellings, so the id is only a fallback.
+          const find = (category: string, fallbackId: string) =>
+            opened.configOptions.find((entry) => entry.category === category) ??
+            opened.configOptions.find((entry) => entry.id === fallbackId)
+          const modelOption = find('model', 'model')
+          const effortOption = find('thought_level', 'thought_level')
+          const families = (modelOption?.options ?? []).map((entry) => entry.value)
+          const efforts = (effortOption?.options ?? []).map((entry) => entry.value)
+          const requested = args.model ?? config.model
+          if (requested !== undefined && requested !== '') {
+            const split = splitModel(requested, families, efforts)
+            if (split.model !== undefined && modelOption !== undefined) {
+              await opened.setOption(modelOption.id, split.model)
+            }
+            if (split.effort !== undefined && effortOption !== undefined) {
+              await opened.setOption(effortOption.id, split.effort)
+            }
+          }
+          const effort = args.effort ?? config.effort
+          if (effort !== undefined && effortOption !== undefined && efforts.includes(effort)) {
+            await opened.setOption(effortOption.id, effort)
+          }
+
+          const turn = await opened.prompt(args.prompt)
+          const usage = turn.usage ?? {}
+          return {
+            response: turn.text,
+            session_id: opened.sessionId,
+            stop_reason: turn.stopReason,
+            tools: turn.tools.map((tool) => tool.title ?? tool.name),
+            thought_tokens: usage['thoughtTokens'] ?? 0,
+            output_tokens: usage['outputTokens'] ?? 0,
+          }
+        } catch (error) {
+          // A dead or rejected session must not poison the pool.
+          const conversation = conversations.get(key)
+          if (conversation !== undefined) {
+            conversations.delete(key)
+            if (conversation.idle !== undefined) clearTimeout(conversation.idle)
+            void conversation.client.close()
+          }
+          if (error instanceof AcpError) {
+            const hint = error.stage === 'session/new' || error.stage === 'session/resume' || error.stage === 'session/load'
+              ? ' The Antigravity CLI has no ACP session: run `agy acp --login` once, then retry.'
+              : ''
+            throw new Error(`Antigravity (${error.stage}): ${error.message}.${hint}`)
+          }
+          throw error
+        } finally {
+          if (abort !== undefined) exec.signal.removeEventListener('abort', abort)
         }
-      } catch (error) {
-        if (error instanceof AcpError) {
-          const hint = error.stage === 'session/new' || error.stage === 'session/resume' || error.stage === 'session/load'
-            ? ' The Antigravity CLI has no ACP session: run `agy acp --login` once, then retry.'
-            : ''
-          throw new Error(`Antigravity (${error.stage}): ${error.message}.${hint}`)
-        }
-        throw error
-      } finally {
-        if (abort !== undefined) exec.signal.removeEventListener('abort', abort)
-        await client?.close()
-      }
+      })
     },
   }))
 }

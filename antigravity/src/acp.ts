@@ -107,11 +107,21 @@ export class AcpClient {
       this.#onData(chunk)
     })
     child.stderr.setEncoding('utf8')
+    // A server that dies on its own must look closed to the session pool, or a
+    // later turn would write into a dead pipe.
+    child.on('exit', () => {
+      this.#closed = true
+    })
   }
 
   /** The ACP session id, also the key for `session/load`. */
   get sessionId(): string {
     return this.#sessionId
+  }
+
+  /** Whether the server process has ended. */
+  get closed(): boolean {
+    return this.#closed
   }
 
   /** The configuration the session currently offers. */
@@ -122,6 +132,15 @@ export class AcpClient {
   /** The model catalog this session advertises. */
   get models(): AcpModel[] {
     return this.#models
+  }
+
+  /**
+   * Change how later permission requests are answered.
+   *
+   * @param policy - approve or decline Antigravity tool requests.
+   */
+  setPermission(policy: AcpPermission): void {
+    this.#permission = policy
   }
 
   /**

@@ -6,11 +6,17 @@ returns its answer.
 
 ```yaml
 antigravity(prompt: "Port the auth middleware to the new client", model: "gemini-4-neon", effort: "xhigh")
-antigravity(prompt: "Now add the tests", session_id: "6f0cf914-…", model: "gemini-4-carbon", effort: "medium")
+antigravity(prompt: "Now add the tests")          # same conversation, same workspace
+antigravity(prompt: "Start over; audit only", fresh: true)
+antigravity(prompt: "…", session_id: "6f0cf914-…") # a conversation recorded earlier
 ```
 
-`model` and `effort` apply to that call; `session_id` continues the same conversation
-on a later call, even after the CLI process is gone.
+Antigravity keeps **one live conversation per working directory** inside the DSH
+process. Any Session that calls the tool for the same directory continues it, so
+the agent keeps its context and its own background work between calls; nothing
+about `agy` has to leak into the caller. `fresh: true` starts a new conversation,
+`session_id` reattaches to one you recorded, and an idle conversation closes after
+`idleTimeoutMs` (30 min default) while its history stays on disk for `session_id`.
 
 ## Why a custom client and not the ACP subagent backend
 
@@ -34,6 +40,10 @@ thinking tokens, `xhigh` spent 3,211 — the setting is real, not cosmetic.
 Turns run 6–12 s on a warm session. A cold `session/new` can take longer while
 `agy` refreshes its token; the tool caps that step at 90 s and then says so
 instead of hanging.
+
+Measured reuse on one workspace: cold turn 5.7 s, next turn in the live
+conversation 3.1 s with correct recall of the previous turn, and `fresh: true`
+13.2 s that correctly remembered nothing.
 
 ## Install
 
@@ -85,8 +95,10 @@ them one at a time, or re-login afterwards.
 ## Known limits
 
 - One turn per call. `session_id` continues the conversation, but the process is
-  closed at the end of each call, so a long-running Antigravity background task
-  does not survive between turns.
+  reused while it is alive; the live conversation closes after `idleTimeoutMs`.
+- Conversations are shared per working directory. Two unrelated tasks in one
+  directory will land in the same Antigravity conversation unless the caller
+  passes `fresh: true`.
 - The answer is plain text plus a tool list. Antigravity's internal reasoning and
   tool output stay inside its own session; use `session_id` follow-ups to ask
   about them.
