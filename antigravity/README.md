@@ -50,6 +50,27 @@ dsh plugin add github:FlowingSPDG/dsh-flowing-plugins#antigravity
 set **AI Credit Overages** to `Never`, or `useG1Credits: false` in
 `~/.gemini/antigravity-cli/settings.json`.
 
+## Model selection
+
+`antigravity_chat` names a model per call (`model: gemini-4-neon-xhigh`), and
+`config.model` fixes a default for the instance. The ACP subagent cannot: the
+backend advertises `capabilities.agentOptions: false`, so turning on
+`modelSelection` for the `antigravity` tool fails the mount with
+`provider "antigravity" does not support child model selection`, and `agy acp`
+accepts no `--model` flag of its own. The delegated child therefore runs on the
+model the CLI itself has selected; pin it once, either with `/model` in the
+terminal or in the settings file:
+
+```json
+{
+  "model": "gemini-4-neon-xhigh"
+}
+```
+
+`agy` validates settings keys strictly, so an unknown key is rejected outright
+and a bad model id silently falls back — check the choice with `/model` after
+writing it.
+
 ## Known limits
 
 - The subagent backend executes each delegation once; ACP children accept no follow-up turn.
