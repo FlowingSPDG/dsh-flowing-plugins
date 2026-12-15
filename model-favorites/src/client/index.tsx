@@ -34,12 +34,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { ModelDirectoryResolver } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   ModelCatalogModel,
   ModelProviderGroup,
-  ModelSelection,
-} from '@deepseek-ai/dsh-api-session-controller/types'
+} from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 
 import type { FavoritesDocument } from '../host/document.ts'
 import {
@@ -119,7 +119,7 @@ const en: Record<FavoritesKey, string> = {
   'error.storage': 'The favorites could not be saved',
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The favorites chip and panel copy. */
     modelFavorites: FavoritesKey

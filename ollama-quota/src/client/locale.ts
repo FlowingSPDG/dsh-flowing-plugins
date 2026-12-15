@@ -114,7 +114,7 @@ export const NS = 'ollamaQuota' as const
 /** Japanese copy, exported for registration. */
 export { ja }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Copy of the Ollama Cloud quota chip and its card. */
     ollamaQuota: QuotaTextKey

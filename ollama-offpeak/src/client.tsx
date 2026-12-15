@@ -20,7 +20,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 import { COMPOSER_DOCK_WRAP_CSS } from '../../shared/composer-dock.ts'
 import { formatRemaining, peakState } from './peak.ts'
@@ -75,7 +75,7 @@ const en: Record<OllamaOffpeakKey, string> = {
   'duration.days': '{days}d {hours}h',
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Off-peak chip copy, Japanese and English. */
     ollamaOffpeak: OllamaOffpeakKey

@@ -74,6 +74,14 @@ cannot strand it on a pinned subagent backend.
 Remove one with `dsh plugin --profile web remove @local/ollama-quota`. A local
 directory installs as a `link:`, so rebuilding updates it without reinstalling.
 
+## Compatibility
+
+`src/` compiles against the DSH release pinned in the workspace's
+`devDependencies` — 0.3.0-rc.2 — and the committed bundles are the ones
+`pnpm smoke` loads and a Host of that version runs. The packages declare no
+`engines.dsh`, so DSH installs them on any release; after a DSH upgrade, run
+`pnpm install && pnpm check` to confirm the pins still match before reinstalling.
+
 ## Build
 
 ```sh

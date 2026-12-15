@@ -8,7 +8,7 @@
  * @module @local/ollama-quota/client/describe
  */
 
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 import type {} from './locale.ts'
 import { clockTime, formatTokens, num, shortDate, usd, usdCost } from './format.ts'
