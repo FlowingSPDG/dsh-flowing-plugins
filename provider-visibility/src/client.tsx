@@ -16,7 +16,9 @@
  *   attribution, so the route stays visible in the chat after the prompt.
  *
  * Everything is a non-interactive inline decoration; selection controls stay
- * owned by the shipped seat.
+ * owned by the shipped seat. Displayed model names drop the Fireworks account
+ * prefix (`accounts/fireworks/...`), while the model id sent to the provider
+ * stays unchanged.
  *
  * @module @local/provider-visibility/client
  */
@@ -34,6 +36,7 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { LlmModelBadge } from '@deepseek-ai/dsh-llm'
 
 import { badgeText, normalizePlacement, uniqueRoutes, type RouteRef } from './routes.ts'
+import { displayModelName } from '../../shared/model-name.ts'
 
 const NS = '@local/provider-visibility'
 
@@ -125,6 +128,8 @@ function RouteLabel(
   const { provider, model, placement, resolveText } = props
   const badge = model.badge as LlmModelBadge | undefined
   const name = badgeText(badge, resolveText)
+  const modelName = displayModelName(model.name)
+  const modelTitle = modelName === model.name ? undefined : model.id
   const badgeNode = name === '' ? null : <span className="pv-badge">{name}</span>
   const providerNode =
     provider.name === '' ? null : (
@@ -146,7 +151,7 @@ function RouteLabel(
         {badgeNode}
         {providerNode}
         {separator}
-        <span className="pv-model">{model.name}</span>
+        <span className="pv-model" title={modelTitle}>{modelName}</span>
       </span>
     )
   }
@@ -155,7 +160,7 @@ function RouteLabel(
     <span className="pv-route" data-placement={where}>
       {providerNode}
       {separator}
-      <span className="pv-model">{model.name}</span>
+      <span className="pv-model" title={modelTitle}>{modelName}</span>
       {badgeNode}
     </span>
   )
@@ -168,7 +173,7 @@ function RouteChip({ route }: { route: RouteRef }): React.JSX.Element {
       <span className="pv-turn-slash" aria-hidden={true}>
         /
       </span>
-      <span className="pv-turn-model">{route.model}</span>
+      <span className="pv-turn-model">{displayModelName(route.model)}</span>
     </span>
   )
 }

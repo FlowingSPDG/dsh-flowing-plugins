@@ -42,6 +42,7 @@ import type {
 import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 
 import type { FavoritesDocument } from '../host/document.ts'
+import { displayModelName } from '../../../shared/model-name.ts'
 import {
   ENDPOINT,
   NS,
@@ -847,7 +848,7 @@ export function createActivity(
                   }}
                 >
                   <StarGlyph filled={false} />
-                  <span className="mf-quick-text">{t('quick.add', { model: currentModel.name })}</span>
+                  <span className="mf-quick-text">{t('quick.add', { model: displayModelName(currentModel.name) })}</span>
                 </button>
               )}
 
@@ -915,7 +916,7 @@ export function createActivity(
                               choose(group, model)
                             }}
                           >
-                            <span className="mf-name">{model.name}</span>
+                            <span className="mf-name">{displayModelName(model.name)}</span>
                             {selected ? <span className="mf-check">{t('current')}</span> : null}
                           </button>
                           <button

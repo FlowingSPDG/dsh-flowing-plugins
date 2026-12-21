@@ -14,7 +14,7 @@ behind the stock `antigravity_agent` tool. It has no browser half.
 
 | Package | What it adds |
 |---|---|
-| [`provider-visibility/`](provider-visibility) | `Provider · Model` in the composer's model selector, and the provider/model that served each finished turn. |
+| [`provider-visibility/`](provider-visibility) | `Provider · Model` in the composer's model selector, and the provider/model that served each finished turn. Fireworks account prefixes are removed from displayed model names. |
 | [`model-favorites/`](model-favorites) | A ★ chip beside the model selector: star models and providers, search, and pick from favorites. |
 | [`ollama-quota/`](ollama-quota) | Ollama Cloud credit left, and this Session's estimated Ollama spend. |
 | [`ollama-offpeak/`](ollama-offpeak) | Whether Ollama Cloud bills at the peak or off-peak rate right now, and the time left. |
@@ -103,6 +103,13 @@ option (provider quieter, truncating first), plus quiet `provider/model` chips
 under each finished turn, read from its token-usage attribution. The turn chip
 keeps a visible 1px boundary so the route still reads on the chat surface. No
 controls, no configuration.
+
+Displayed model names drop the Fireworks account prefix — for example
+`accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast` shows as
+`deepseek-v4p1-flash-1214-ultrafast` — while the model id sent to the provider
+stays unchanged. The same shortening applies to the favorites panel and its
+quick-add label. Native surfaces that do not read the catalog name, such as the
+`/model` popup and the turn-usage panel, still show the raw model id.
 
 ## `model-favorites`
 

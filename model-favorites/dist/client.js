@@ -29,6 +29,46 @@ window.__ModuleLoader__.load({
 		react = __toESM(react, 1);
 		let react_dom = require("react-dom");
 		let react_jsx_runtime = require("react/jsx-runtime");
+		// shared/model-name.ts
+		/**
+		* Display-only shortening of provider account model ids.
+		*
+		* Fireworks prefixes serverless models, routers, and deployments with the
+		* account and collection, for example
+		* `accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast`. Selectors
+		* show that string as the model's name, which crowds the composer trigger.
+		* The wire model id must keep the prefix, so only presentation strips it.
+		*
+		* @module @local/model-name
+		*/
+		/** Account prefix the Fireworks control plane puts on model ids. */
+		const FIREWORKS_ACCOUNT = "accounts/fireworks/";
+		/** Collection segments that may follow the account prefix. */
+		const FIREWORKS_COLLECTIONS = [
+			"models/",
+			"routers/",
+			"deployments/"
+		];
+		/**
+		* Strip the Fireworks account prefix from a display name.
+		*
+		* A known collection (`models`, `routers`, `deployments`) is removed together
+		* with the account; an unknown collection keeps only its own segment. A name
+		* that is exactly the prefix is returned unchanged because it names nothing.
+		*
+		* @param name - model id or configured display name.
+		* @returns the name without the Fireworks account prefix.
+		*/
+		function displayModelName(name) {
+			if (!name.startsWith(FIREWORKS_ACCOUNT)) return name;
+			const rest = name.slice(19);
+			if (rest.length === 0) return name;
+			for (const collection of FIREWORKS_COLLECTIONS) {
+				if (rest === collection) return name;
+				if (rest.startsWith(collection)) return rest.slice(collection.length);
+			}
+			return rest;
+		}
 		// model-favorites/src/client/favorites.ts
 		/** Locale namespace owned by this bundle. */
 		const NS = "modelFavorites";
@@ -175,7 +215,7 @@ window.__ModuleLoader__.load({
 				const models = group.models.filter((model) => {
 					if (mode === "favorites" && !(starred || document.models.includes(modelKey(group.id, model.id)))) return false;
 					if (normalized === "") return true;
-					return model.name.toLowerCase().includes(normalized) || label.includes(normalized);
+					return displayModelName(model.name).toLowerCase().includes(normalized) || model.name.toLowerCase().includes(normalized) || label.includes(normalized);
 				});
 				if (models.length === 0) continue;
 				visibleGroups.push({
@@ -882,7 +922,7 @@ window.__ModuleLoader__.load({
 								},
 								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(StarGlyph, { filled: false }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 									className: "mf-quick-text",
-									children: t("quick.add", { model: currentModel.name })
+									children: t("quick.add", { model: displayModelName(currentModel.name) })
 								})]
 							}),
 							state.failures.map((failure) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
@@ -947,7 +987,7 @@ window.__ModuleLoader__.load({
 												},
 												children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 													className: "mf-name",
-													children: model.name
+													children: displayModelName(model.name)
 												}), selected ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 													className: "mf-check",
 													children: t("current")

@@ -147,6 +147,20 @@ test('filterCatalog matches model and provider names case-insensitively', () => 
   )
 })
 
+test('filterCatalog matches the shortened Fireworks name and the raw id', () => {
+  const groups = [{
+    id: 'fireworks-nexus',
+    name: 'Fireworks Nexus',
+    models: [{ id: 'accounts/fireworks/routers/deepseek-v4p1-flash-1214', name: 'accounts/fireworks/routers/deepseek-v4p1-flash-1214' }],
+  }]
+  for (const query of ['flash-1214', 'accounts/fireworks']) {
+    assert.deepEqual(
+      filterCatalog(groups, empty(), 'all', query).rows.map((row) => row.model.id),
+      ['accounts/fireworks/routers/deepseek-v4p1-flash-1214'],
+    )
+  }
+})
+
 test('filterCatalog reports an empty result and keeps the folded query', () => {
   const groups = [group('p', 'Provider', 'm')]
   const view = filterCatalog(groups, empty(), 'all', '  NOPE  ')

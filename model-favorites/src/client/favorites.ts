@@ -13,6 +13,7 @@ import type {
 } from '@deepseek-ai/dsh-api-settings-controller/types'
 
 import type { FavoritesDocument } from '../host/document.ts'
+import { displayModelName } from '../../../shared/model-name.ts'
 
 /** Locale namespace owned by this bundle. */
 export const NS = 'modelFavorites'
@@ -228,7 +229,9 @@ export function filterCatalog(
         return false
       }
       if (normalized === '') return true
-      return model.name.toLowerCase().includes(normalized) || label.includes(normalized)
+      return displayModelName(model.name).toLowerCase().includes(normalized)
+        || model.name.toLowerCase().includes(normalized)
+        || label.includes(normalized)
     })
     if (models.length === 0) continue
     visibleGroups.push({ group, providerFavorite: starred, models })
