@@ -62,7 +62,7 @@ dsh plugin --profile web add github:FlowingSPDG/dsh-flowing-plugins/ollama-quota
 
 or paste `github:FlowingSPDG/dsh-flowing-plugins/ollama-quota` into the same
 dialog. The CLI only adds the dependency, so switch the bundle on under
-**Plugins** afterwards; the dialog's **Enable now** does that for you. All seven:
+**Plugins** afterwards; the dialog's **Enable now** does that for you. All eight:
 
 ```sh
 for p in provider-visibility model-favorites ollama-quota ollama-offpeak fireworks-nexus-quota opencode-go-quota antigravity irodori-tts; do
