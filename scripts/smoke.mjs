@@ -138,6 +138,7 @@ const HOSTS = [
     dir: 'fireworks-nexus-quota',
     routes: ['/api/fireworks-nexus-quota/balance', '/api/fireworks-nexus-quota/session'],
   },
+  { dir: 'irodori-tts', routes: [], providers: ['irodori'] },
   {
     dir: 'opencode-go-quota',
     routes: [
@@ -148,8 +149,8 @@ const HOSTS = [
   },
 ]
 
-/** A context that records every route the Host half registers. */
-function hostContext(routes) {
+/** A context that records every route and speech provider the Host half registers. */
+function hostContext(routes, providers) {
   const record = (options) => {
     routes.push(options.path)
     return () => {}
@@ -169,6 +170,12 @@ function hostContext(routes) {
     connection: { fetch: { register: record } },
     sessions: { get: () => undefined },
     sessionProjections: { register: async () => ({}) },
+    textToSpeech: {
+      register(provider) {
+        providers.push(provider.info.id)
+        return () => {}
+      },
+    },
   }
   // `ctx.get(name)` is how a Host half asks for a service it did not inject;
   // credentials and the launch environment stay absent on purpose.
@@ -184,12 +191,14 @@ function hostContext(routes) {
 for (const host of HOSTS) {
   const path = join(root, host.dir, 'dist', 'index.js')
   const routes = []
+  const providers = []
   try {
     const module = await import(pathToFileURL(path).href)
     assert.equal(typeof module.apply, 'function', 'host exports apply')
-    await module.apply(hostContext(routes), {})
+    await module.apply(hostContext(routes, providers), {})
     assert.deepEqual(routes.sort(), [...host.routes].sort(), 'routes registered')
-    console.log(`ok   ${host.dir} host -> ${routes.length} routes`)
+    assert.deepEqual(providers.sort(), [...(host.providers ?? [])].sort(), 'providers registered')
+    console.log(`ok   ${host.dir} host -> ${routes.length} routes, ${providers.length} providers`)
   } catch (error) {
     failures += 1
     console.error(`FAIL ${host.dir} host: ${error instanceof Error ? error.message : String(error)}`)

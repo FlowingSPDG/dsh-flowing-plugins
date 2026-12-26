@@ -20,6 +20,7 @@ const PACKAGES: PackageSpec[] = [
   { dir: 'model-favorites', name: '@local/model-favorites' },
   { dir: 'ollama-quota', name: '@local/ollama-quota' },
   { dir: 'fireworks-nexus-quota', name: '@local/fireworks-nexus-quota' },
+  { dir: 'irodori-tts', name: '@local/irodori-tts', client: false },
   { dir: 'opencode-go-quota', name: '@local/opencode-go-quota' },
   { dir: 'antigravity', name: '@local/antigravity', client: false },
 ]

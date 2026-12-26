@@ -1,0 +1,12 @@
+- insert:
+    - id: irodori-tts
+      name: '@local/irodori-tts'
+      config:
+        # The local Irodori-TTS HTTP service. The Python paths stay empty in the
+        # published bundle; set them in your profile to let this plugin start the
+        # service on demand. With no paths, an already-running service still works.
+        endpoint: http://127.0.0.1:8117
+        startupSeconds: 180
+        # workingDirectory: 'E:\AI\Irodori-TTS'
+        # python: 'E:\AI\Irodori-TTS\.venv\Scripts\python.exe'
+        # serverScript: 'E:\AI\Irodori-TTS\tts_server.py'

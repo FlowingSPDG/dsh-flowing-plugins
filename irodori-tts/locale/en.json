@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Irodori-TTS (local)",
+    "description": "Read assistant replies aloud with the local Irodori-TTS model in Matsuri's voice. Requires the external Irodori-TTS Python service."
+  }
+}

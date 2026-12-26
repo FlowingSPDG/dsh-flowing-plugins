@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Irodori-TTS（ローカル）",
+    "description": "このPCのIrodori-TTSで、返信を茉莉の声で読み上げます。別途 Irodori-TTS の Python サービスが必要です。"
+  }
+}

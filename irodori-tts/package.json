@@ -1,0 +1,19 @@
+{
+  "name": "@local/irodori-tts",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Local Irodori-TTS speech synthesis provider for DSH read-aloud",
+  "exports": {
+    ".": "./dist/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["dist", "cordis.patch.yml", "locale/*.json", "icon.svg"],
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" }
+  }
+}

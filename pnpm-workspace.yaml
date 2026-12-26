@@ -3,6 +3,7 @@ packages:
   - ollama-offpeak
   - ollama-quota
   - fireworks-nexus-quota
+  - irodori-tts
   - opencode-go-quota
   - model-favorites
   - antigravity

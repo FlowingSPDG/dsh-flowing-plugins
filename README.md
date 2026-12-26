@@ -6,11 +6,14 @@ browser half, Plugin Manager metadata, an icon — written in TypeScript with it
 built bundles committed, so installing one runs no build and pulls no runtime
 dependency.
 
-A seventh package, [`antigravity/`](antigravity), is not a composer chip: it brings
-Google's Antigravity CLI (`agy`) into the Harness over the Agent Client Protocol,
-as a live conversation per working directory, exposed both as the `antigravity`
-tool (model and thinking level per call) and as a registered subagent provider
-behind the stock `antigravity_agent` tool. It has no browser half.
+Two further packages are host-side adapters, not composer chips:
+[`antigravity/`](antigravity) brings Google's Antigravity CLI (`agy`) into the
+Harness over the Agent Client Protocol, as a live conversation per working
+directory, exposed both as the `antigravity` tool (model and thinking level per
+call) and as a registered subagent provider behind the stock `antigravity_agent`
+tool. [`irodori-tts/`](irodori-tts) registers a local Irodori-TTS provider for
+the read-aloud service; its Python service is an external dependency. Neither
+has a browser half.
 
 | Package | What it adds |
 |---|---|
@@ -21,6 +24,7 @@ behind the stock `antigravity_agent` tool. It has no browser half.
 | [`fireworks-nexus-quota/`](fireworks-nexus-quota) | Fireworks Nexus plan usage (monthly and 5-hour), this month's actual spend and savings, and this Session's estimated Fireworks spend. |
 | [`opencode-go-quota/`](opencode-go-quota) | OpenCode Go usage (5-hour / weekly / monthly), this Session's spend, and a free-model watch. |
 | [`antigravity/`](antigravity) | `antigravity` and `antigravity_agent`: hand a task to `agy`, name the model and thinking level per call, continue the live conversation, or delegate through the subagent seam. |
+| [`irodori-tts/`](irodori-tts) | A local Irodori-TTS provider for the read-aloud service; needs the external Python service. |
 
 The four quota chips sit in `conversation.composer.dock` and open a card above
 themselves; `provider-visibility` labels shipped seats in place;
@@ -61,7 +65,7 @@ dialog. The CLI only adds the dependency, so switch the bundle on under
 **Plugins** afterwards; the dialog's **Enable now** does that for you. All seven:
 
 ```sh
-for p in provider-visibility model-favorites ollama-quota ollama-offpeak fireworks-nexus-quota opencode-go-quota antigravity; do
+for p in provider-visibility model-favorites ollama-quota ollama-offpeak fireworks-nexus-quota opencode-go-quota antigravity irodori-tts; do
   dsh plugin --profile web add "github:FlowingSPDG/dsh-flowing-plugins/$p"
 done
 ```
@@ -239,6 +243,38 @@ The key stays in the Host; three exact routes sit below `/api`: `usage`,
 a few models' token prices carry time multipliers. The prepaid Zen balance has
 no API-key endpoint, so this reports allowance consumption rather than guessing.
 
+## `irodori-tts`
+
+A Host-only provider for the read-aloud service. It registers the `irodori`
+voice `matsuri` and streams 48 kHz signed 16-bit little-endian mono PCM from a
+local Irodori-TTS HTTP service (`/health`, `/synthesize`). The Python service is
+not included in this package; it remains an external dependency.
+
+```yaml
+- id: irodori-tts
+  config:
+    endpoint: http://127.0.0.1:8117
+    workingDirectory: 'E:\AI\Irodori-TTS'
+    python: 'E:\AI\Irodori-TTS\.venv\Scripts\python.exe'
+    serverScript: 'E:\AI\Irodori-TTS\tts_server.py'
+    startupSeconds: 180
+```
+
+With all three Python paths set, a read-aloud request starts the service when
+it is not running and waits up to `startupSeconds` for `/health`. The paths are
+empty in the published bundle, so an already-running service still works and
+the plugin never spawns anything by accident. The bundle deliberately does not
+override `text-to-speech.defaultProvider`; make it the default in your profile:
+
+```yaml
+- id: text-to-speech
+  config:
+    defaultProvider: irodori
+```
+
+If the service is unavailable and auto-start is not configured, read-aloud
+reports `service-unavailable` rather than falling back to another provider.
+
 ## Package layout
 
 ```text
@@ -259,6 +295,9 @@ entry imports it, so the built bundle still ships it inline.
 
 The browser halves use the host's `--dsw-alias-*` theme tokens only and remove
 every resource they add when the plugin unloads.
+
+Host-only packages (`antigravity`, `irodori-tts`) omit `src/client.tsx` and
+`dist/client.js`.
 
 ## License
 
