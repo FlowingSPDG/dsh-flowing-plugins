@@ -19,6 +19,7 @@ const PACKAGES: PackageSpec[] = [
   { dir: 'ollama-offpeak', name: '@local/ollama-offpeak' },
   { dir: 'model-favorites', name: '@local/model-favorites' },
   { dir: 'ollama-quota', name: '@local/ollama-quota' },
+  { dir: 'fireworks-nexus-quota', name: '@local/fireworks-nexus-quota' },
   { dir: 'opencode-go-quota', name: '@local/opencode-go-quota' },
   { dir: 'antigravity', name: '@local/antigravity', client: false },
 ]

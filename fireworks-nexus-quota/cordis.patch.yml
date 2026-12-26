@@ -1,0 +1,17 @@
+- insert:
+    - id: fireworks-nexus-quota
+      name: '@local/fireworks-nexus-quota'
+      config:
+        # Credential reference holding the Fireworks Nexus API key, and how long
+        # the Host caches one plan answer. Keep refreshSeconds at 60 or more.
+        apiKeyEnv: FIREWORKS_API_KEY
+        apiBase: https://api.fireworks.ai
+        refreshSeconds: 60
+        # Route id whose calls count toward this Nexus plan. Session usage is
+        # attributed per request/header and compaction summary, so mixing other
+        # providers in one Session does not charge their tokens here.
+        provider: fireworks-nexus
+        # Optional. Leave empty to discover the first account and its matching
+        # user from the key. Set both for a team account with several users.
+        accountId: ''
+        userId: ''

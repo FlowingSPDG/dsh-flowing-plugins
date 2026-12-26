@@ -1,12 +1,12 @@
 # dsh-flowing-plugins
 
-Five small [DeepSeek Harness](https://github.com/deepseek-ai) (DSH) Web UI
+Six small [DeepSeek Harness](https://github.com/deepseek-ai) (DSH) Web UI
 plugins for the composer. Each is a self-contained bundle — a Host half, a
 browser half, Plugin Manager metadata, an icon — written in TypeScript with its
 built bundles committed, so installing one runs no build and pulls no runtime
 dependency.
 
-A sixth package, [`antigravity/`](antigravity), is not a composer chip: it brings
+A seventh package, [`antigravity/`](antigravity), is not a composer chip: it brings
 Google's Antigravity CLI (`agy`) into the Harness over the Agent Client Protocol,
 as a live conversation per working directory, exposed both as the `antigravity`
 tool (model and thinking level per call) and as a registered subagent provider
@@ -18,10 +18,11 @@ behind the stock `antigravity_agent` tool. It has no browser half.
 | [`model-favorites/`](model-favorites) | A ★ chip beside the model selector: star models and providers, search, and pick from favorites. |
 | [`ollama-quota/`](ollama-quota) | Ollama Cloud credit left, and this Session's estimated Ollama spend. |
 | [`ollama-offpeak/`](ollama-offpeak) | Whether Ollama Cloud bills at the peak or off-peak rate right now, and the time left. |
+| [`fireworks-nexus-quota/`](fireworks-nexus-quota) | Fireworks Nexus plan usage (monthly and 5-hour), this month's actual spend and savings, and this Session's estimated Fireworks spend. |
 | [`opencode-go-quota/`](opencode-go-quota) | OpenCode Go usage (5-hour / weekly / monthly), this Session's spend, and a free-model watch. |
 | [`antigravity/`](antigravity) | `antigravity` and `antigravity_agent`: hand a task to `agy`, name the model and thinking level per call, continue the live conversation, or delegate through the subagent seam. |
 
-The three quota chips sit in `conversation.composer.dock` and open a card above
+The four quota chips sit in `conversation.composer.dock` and open a card above
 themselves; `provider-visibility` labels shipped seats in place;
 `model-favorites` takes `conversation.input.activity`, right after the model
 selector. Copy is Japanese and English.
@@ -57,10 +58,10 @@ dsh plugin --profile web add github:FlowingSPDG/dsh-flowing-plugins/ollama-quota
 
 or paste `github:FlowingSPDG/dsh-flowing-plugins/ollama-quota` into the same
 dialog. The CLI only adds the dependency, so switch the bundle on under
-**Plugins** afterwards; the dialog's **Enable now** does that for you. All five:
+**Plugins** afterwards; the dialog's **Enable now** does that for you. All seven:
 
 ```sh
-for p in provider-visibility model-favorites ollama-quota ollama-offpeak opencode-go-quota antigravity; do
+for p in provider-visibility model-favorites ollama-quota ollama-offpeak fireworks-nexus-quota opencode-go-quota antigravity; do
   dsh plugin --profile web add "github:FlowingSPDG/dsh-flowing-plugins/$p"
 done
 ```
@@ -161,6 +162,42 @@ everything else, weekends included, is off-peak. No network, no configuration.
 
 > If Ollama Cloud changes the schedule, update `PEAK_START_MINUTES` /
 > `PEAK_END_MINUTES` in [`ollama-offpeak/src/peak.ts`](ollama-offpeak/src/peak.ts).
+
+## `fireworks-nexus-quota`
+
+One chip for [Fireworks Nexus](https://nexus.fireworks.ai/): the remaining
+monthly and 5-hour plan percentages, and a card that adds the active plan, both
+reset times, the billing period, the current plan period's actual spend and
+estimated savings, the cache-hit rate, the token split, and this Session's
+estimated Fireworks spend. Fireworks prices a mode in the model id (`-spot`, `-flex`,
+`-ultrafast`) rather than by time of day, so there is no off-peak chip; the
+5-hour window in this card is the analogous reset clock.
+
+```yaml
+- id: fireworks-nexus-quota
+  config:
+    apiKeyEnv: FIREWORKS_API_KEY
+    apiBase: https://api.fireworks.ai
+    refreshSeconds: 60
+    provider: fireworks-nexus
+    # accountId: flowingspdg   # optional; discovered from the key when empty
+    # userId: flowingspdg      # optional; matched to the account when empty
+```
+
+The key never reaches the browser. The Host reads the same private gateway
+surface the Nexus dashboard and desktop app use — `nexusPlans`,
+`nexusPlanUsage`, and `usageSavings:query` under
+`/v1/accounts/{account}` — behind a 60-second cache, with a forced refresh
+cooldown. Those endpoints are not part of the documented public API, so a
+Fireworks change can break the chip; a failed read keeps the last good
+reading and marks it stale. When the account has several users, set `accountId`
+and `userId` to the member the key belongs to.
+
+The Session block is a local estimate from the Session log and the published
+list prices in [`fireworks-nexus-quota/src/prices.ts`](fireworks-nexus-quota/src/prices.ts).
+`auto` routes server-side, so its served model is unknown to the client and its
+tokens stay unpriced; the same is true for model ids not in the table. Override
+or extend the table with `prices` in the profile.
 
 ## `opencode-go-quota`
 

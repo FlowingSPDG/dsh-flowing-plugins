@@ -95,6 +95,8 @@ importers:
 
   antigravity: {}
 
+  fireworks-nexus-quota: {}
+
   model-favorites: {}
 
   ollama-offpeak: {}

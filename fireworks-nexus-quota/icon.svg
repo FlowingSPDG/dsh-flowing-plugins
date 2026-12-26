@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Fireworks Nexus quota">
+  <defs>
+    <linearGradient id="nq-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3a1d2e"/>
+      <stop offset="1" stop-color="#1c0f18"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#nq-bg)"/>
+  <path d="M32 11 L37.5 26.5 L53 32 L37.5 37.5 L32 53 L26.5 37.5 L11 32 L26.5 26.5 Z" fill="none" stroke="#ff6b9a" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="32" cy="32" r="3.5" fill="#ffd0de"/>
+  <path d="M20 49 H44" stroke="#b06a88" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

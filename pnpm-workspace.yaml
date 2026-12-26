@@ -2,6 +2,7 @@ packages:
   - provider-visibility
   - ollama-offpeak
   - ollama-quota
+  - fireworks-nexus-quota
   - opencode-go-quota
   - model-favorites
   - antigravity

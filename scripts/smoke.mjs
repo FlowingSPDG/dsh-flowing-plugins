@@ -18,6 +18,7 @@ const PACKAGES = [
   '@local/ollama-offpeak',
   '@local/model-favorites',
   '@local/ollama-quota',
+  '@local/fireworks-nexus-quota',
   '@local/opencode-go-quota',
 ]
 
@@ -132,6 +133,10 @@ const HOSTS = [
   {
     dir: 'ollama-quota',
     routes: ['/api/ollama-quota/balance', '/api/ollama-quota/session'],
+  },
+  {
+    dir: 'fireworks-nexus-quota',
+    routes: ['/api/fireworks-nexus-quota/balance', '/api/fireworks-nexus-quota/session'],
   },
   {
     dir: 'opencode-go-quota',
