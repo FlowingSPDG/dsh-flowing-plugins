@@ -16,7 +16,6 @@ interface PackageSpec {
 
 const PACKAGES: PackageSpec[] = [
   { dir: 'provider-visibility', name: '@local/provider-visibility' },
-  { dir: 'ollama-offpeak', name: '@local/ollama-offpeak' },
   { dir: 'model-favorites', name: '@local/model-favorites' },
   { dir: 'ollama-quota', name: '@local/ollama-quota' },
   { dir: 'fireworks-nexus-quota', name: '@local/fireworks-nexus-quota' },

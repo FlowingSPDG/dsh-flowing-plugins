@@ -8,7 +8,6 @@ import { dirname, join } from 'node:path'
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const packages = [
   'provider-visibility',
-  'ollama-offpeak',
   'ollama-quota',
   'opencode-go-quota',
   'model-favorites',

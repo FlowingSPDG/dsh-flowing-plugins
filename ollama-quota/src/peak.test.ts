@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
 import { formatRemaining, peakState, type DurationTranslator } from './peak.ts'
+import type { QuotaTranslate } from './client/describe.ts'
+import { en, ja, type QuotaTextKey } from './client/locale.ts'
+import { describePeak } from './client/peak.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -118,4 +121,43 @@ test('peakState is time-zone independent, because it reads UTC accessors only', 
     assert.equal(state.nextAt, at(2026, 10, 16, 18, 0))
     assert.equal(state.remainingMs, 30_000 - (probe - instant))
   }
+})
+
+/** Build the namespace translator over one shipped dictionary. */
+function translator(dictionary: Record<QuotaTextKey, string>): QuotaTranslate {
+  return ((key: QuotaTextKey, params?: Record<string, unknown>) => {
+    const template = dictionary[key]
+    return Object.entries(params ?? {}).reduce(
+      (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
+      template,
+    )
+  }) as unknown as QuotaTranslate
+}
+
+test('describePeak gives the chip a short side name and the card the full countdown', () => {
+  // Monday 12:00 UTC: the peak window has just opened.
+  const peak = describePeak(at(2026, 10, 16, 12, 0), translator(en))
+  assert.equal(peak.peak, true)
+  assert.equal(peak.stateLabel, 'Peak')
+  assert.equal(peak.remaining, '6h0m')
+  assert.equal(peak.label, 'Peak · 6h0m')
+  assert.equal(peak.title, 'Off-peak hours')
+  assert.deepEqual(peak.rows[0], ['Now', 'Peak time'])
+  assert.match(peak.rows[2]?.[1] ?? '', /18:00 UTC.*6h0m/)
+
+  // Friday 18:00 UTC: off-peak runs until Monday 12:00.
+  const offPeak = describePeak(at(2026, 10, 13, 18, 0), translator(en))
+  assert.equal(offPeak.peak, false)
+  assert.equal(offPeak.stateLabel, 'Off-peak')
+  assert.equal(offPeak.remaining, '2d 18h')
+  assert.equal(offPeak.label, 'Off-peak · 2d 18h')
+  assert.deepEqual(offPeak.rows[0], ['Now', 'Off-peak time'])
+  assert.match(offPeak.rows[2]?.[1] ?? '', /12:00 UTC.*2d 18h/)
+
+  // Japanese carries the same reading through the bundle's own dictionary.
+  const japanese = describePeak(at(2026, 10, 16, 12, 0), translator(ja))
+  assert.equal(japanese.stateLabel, 'ピーク')
+  assert.equal(japanese.label, 'ピーク · 6時間0分')
+  assert.equal(japanese.title, 'オフピーク時間')
+  assert.equal(japanese.rows[0]?.[1], 'ピークタイム')
 })

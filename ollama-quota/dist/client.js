@@ -25,9 +25,9 @@ window.__ModuleLoader__.load({
 			value: mod,
 			enumerable: true
 		}) : target, mod));
-		let react_dom = require("react-dom");
 		let react = require("react");
 		react = __toESM(react, 1);
+		let react_dom = require("react-dom");
 		let react_jsx_runtime = require("react/jsx-runtime");
 		// shared/composer-dock.ts
 		/**
@@ -41,11 +41,22 @@ window.__ModuleLoader__.load({
 		* chips) add up to more than the composer's column: the row spills past its
 		* own width and the page gains a horizontal scrollbar.
 		*
-		* `[data-composer-dock]` is the Host's marker for that row, so the override can
-		* be one rule. Wrapping keeps every reading intact and keeps the row inside the
-		* column; on a viewport wide enough for one row it changes nothing. The smaller
-		* row gap keeps the wrapped dock compact, and the shared 12px column gap is
-		* left alone.
+		* `[data-composer-dock]` is the Host's marker for that row, so the override is
+		* scoped to it. Wrapping keeps every reading intact and keeps the row inside
+		* the column; on a viewport wide enough for one row it changes nothing.
+		*
+		* Wrapping alone still leaves three lines on a phone. The Host's two
+		* statistics pills carry long readings ("1ターン 151ステップ · 1108 tok/s" and
+		* "29.9M tok · キャッシュヒット 99%"), and at the default 12px size each is
+		* roughly 200px wide, so neither can share a line with the other; the second
+		* pill also leaves no room for the Ollama chip, and the remaining chips drop
+		* onto a third line. At phone and narrow-window widths the shared rule
+		* therefore also tightens the dock's density: the Host pills' text and icons
+		* shrink a little and the gaps and horizontal padding come in, while every
+		* reading stays whole. The two statistics pills then pair on the first row
+		* and the chips sit on the second. The Host's anchors are `display: contents`, so
+		* `[data-composer-stat]` is matched anywhere inside the dock, and the Host's
+		* ContextMeter stays the one plain `span > button` inside it.
 		*
 		* The rule ships in every dock bundle rather than in one of them: each package
 		* is installed on its own, and any of them can be the only chip present.
@@ -54,6 +65,41 @@ window.__ModuleLoader__.load({
 [data-composer-dock] {
   flex-wrap: wrap;
   row-gap: 4px;
+}
+@media (max-width: 600px) {
+  [data-composer-dock] {
+    column-gap: 4px;
+    row-gap: 2px;
+  }
+  /* Host statistics pills: keep both readings whole, at a phone-sized density. */
+  [data-composer-dock] [data-composer-stat] {
+    font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 3.5px);
+  }
+  [data-composer-dock] [data-composer-stat] > * {
+    gap: 2px;
+    padding: 1px 3px;
+  }
+  [data-composer-dock] [data-composer-stat] svg {
+    width: 11px;
+    height: 11px;
+  }
+  /* The Host's context meter is the only plain span wrapping a button here. */
+  [data-composer-dock] span:not([data-composer-stat]) > button {
+    gap: 2px;
+    padding: 1px 3px;
+    font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 3.5px);
+  }
+  [data-composer-dock] span:not([data-composer-stat]) > button > svg {
+    width: 11px;
+    height: 11px;
+  }
+  /* Local quota chips; whichever of their bundles is installed ships this rule. */
+  [data-composer-dock] .oq-chip,
+  [data-composer-dock] .nq-chip,
+  [data-composer-dock] .ogq-chip {
+    gap: 3px;
+    padding: 2px 4px;
+  }
 }
 `;
 		// ollama-quota/src/client/format.ts
@@ -605,6 +651,120 @@ window.__ModuleLoader__.load({
 				panelRef
 			};
 		}
+		const MINUTE_MS = 6e4;
+		/**
+		* Read one instant against the published peak window.
+		*
+		* Peak billing is weekdays 12:00 (inclusive) to 18:00 (exclusive) UTC, so the
+		* weekend is off-peak for its whole length.
+		*
+		* @param now - epoch milliseconds, normally `Date.now()`.
+		* @returns whether it bills at peak, and when the next boundary is. A
+		* non-finite instant has no UTC day or clock to read, so it reports off-peak
+		* with nothing remaining instead of formatting `NaN` minutes.
+		*/
+		function peakState(now) {
+			if (!Number.isFinite(now)) return {
+				peak: false,
+				nextAt: now,
+				remainingMs: 0
+			};
+			const at = new Date(now);
+			const day = at.getUTCDay();
+			const minutes = at.getUTCHours() * 60 + at.getUTCMinutes();
+			const peak = day >= 1 && day <= 5 && minutes >= 720 && minutes < 1080;
+			if (peak) {
+				const nextAt = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate(), 18, 0, 0, 0);
+				return {
+					peak,
+					nextAt,
+					remainingMs: Math.max(0, nextAt - now)
+				};
+			}
+			for (let add = 0; add < 8; add += 1) {
+				const candidate = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + add, 12, 0, 0, 0);
+				const candidateDay = new Date(candidate).getUTCDay();
+				if (candidateDay === 0 || candidateDay === 6) continue;
+				if (candidate <= now) continue;
+				return {
+					peak,
+					nextAt: candidate,
+					remainingMs: Math.max(0, candidate - now)
+				};
+			}
+			return {
+				peak,
+				nextAt: now,
+				remainingMs: 0
+			};
+		}
+		/**
+		* Format a remaining duration for the chip label and panel.
+		*
+		* Whole minutes are rounded up, then split into days/hours/minutes. A day
+		* present drops the minutes (the chip reads `2日3時間`, not `2日3時間4分`).
+		*
+		* @param ms - remaining milliseconds; non-finite or negative input reads `0分`.
+		* @param t - namespace translate function.
+		* @returns a short duration: `45分`, `1時間23分`, `2日3時間`.
+		*/
+		function formatRemaining(ms, t) {
+			const totalMinutes = Math.max(0, Math.ceil((Number.isFinite(ms) ? ms : 0) / MINUTE_MS));
+			const days = Math.floor(totalMinutes / 1440);
+			const hours = Math.floor(totalMinutes % 1440 / 60);
+			const minutes = totalMinutes % 60;
+			if (days > 0) return t("duration.days", {
+				days: String(days),
+				hours: String(hours)
+			});
+			if (hours > 0) return t("duration.hours", {
+				hours: String(hours),
+				minutes: String(minutes)
+			});
+			return t("duration.minutes", { minutes: String(minutes) });
+		}
+		// ollama-quota/src/client/peak.ts
+		/**
+		* Local wall-clock time of a UTC instant, for the card.
+		* @param at - epoch milliseconds.
+		* @returns the local `HH:MM` reading.
+		*/
+		function localClock(at) {
+			try {
+				return new Date(at).toLocaleTimeString(void 0, {
+					hour: "2-digit",
+					minute: "2-digit"
+				});
+			} catch {
+				return new Date(at).toISOString().slice(11, 16);
+			}
+		}
+		/**
+		* Fold one instant into the off-peak reading used by the merged chip and card.
+		* @param now - epoch milliseconds, normally `Date.now()`.
+		* @param t - namespace translate function.
+		* @returns the side, its label, and the card rows.
+		*/
+		function describePeak(now, t) {
+			const state = peakState(now);
+			const remaining = formatRemaining(state.remainingMs, t);
+			const stateLabel = t(state.peak ? "peak.chip.peak" : "peak.chip.offPeak");
+			const label = t(state.peak ? "peak.label" : "offPeak.label", { remaining });
+			const rows = [
+				[t("peak.now"), t(state.peak ? "peak.state.peak" : "peak.state.offPeak")],
+				[t("peak.window"), t("peak.windowValue")],
+				[t("peak.next"), `${t(state.peak ? "peak.nextToOffPeak" : "peak.nextToPeak")} — ${t("peak.remaining", { remaining })}`],
+				[t("peak.localClockLabel"), localClock(state.nextAt)]
+			];
+			return {
+				peak: state.peak,
+				stateLabel,
+				label,
+				remaining,
+				title: t("peak.title"),
+				rows
+			};
+		}
 		// ollama-quota/src/client/panel.tsx
 		/** The footer's refresh glyph. */
 		function RefreshIcon() {
@@ -644,6 +804,35 @@ window.__ModuleLoader__.load({
 					strokeLinecap: "round",
 					strokeLinejoin: "round"
 				})]
+			});
+		}
+		/** Clock glyph: a dial with the current half filled. */
+		function ClockIcon() {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("svg", {
+				viewBox: "0 0 16 16",
+				fill: "none",
+				"aria-hidden": true,
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("circle", {
+						cx: 8,
+						cy: 8,
+						r: 6.4,
+						stroke: "currentColor",
+						strokeWidth: 1.3
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+						d: "M8 8 V4.4",
+						stroke: "currentColor",
+						strokeWidth: 1.3,
+						strokeLinecap: "round"
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+						d: "M8 8 L10.7 9.7",
+						stroke: "currentColor",
+						strokeWidth: 1.3,
+						strokeLinecap: "round"
+					})
+				]
 			});
 		}
 		/**
@@ -688,17 +877,47 @@ window.__ModuleLoader__.load({
 			});
 		}
 		/**
+		* The card's off-peak block: current side, peak window, next change, and the
+		* local clock for that change.
+		* @param props - the described peak view and the translate function.
+		* @returns the section.
+		*/
+		function PeakSection({ view, t }) {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: "oq-peak-section",
+				"data-ollama-peak": view.peak ? "peak" : "off-peak",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "oq-peak-head",
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(ClockIcon, {}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "oq-panel-title",
+							children: view.title
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "oq-peak-reading",
+							children: view.label
+						})
+					]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RowList, {
+					rows: view.rows,
+					prefix: "peak",
+					className: "oq-rows oq-rows-plain"
+				})]
+			});
+		}
+		/**
 		* The opened card body. The chip portals it into `document.body`.
-		* @param props - balance view, session view, placement, card ref, translate function.
+		* @param props - balance view, peak view, session view, placement, card ref, translate function.
 		* @returns the card.
 		*/
-		function BalancePanel({ view, sessionView, placement, panelRef, refreshing, onRefresh, t }) {
+		function BalancePanel({ view, peak, sessionView, placement, panelRef, refreshing, onRefresh, t }) {
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				ref: panelRef,
 				className: "oq-panel",
 				role: "dialog",
 				"aria-modal": false,
-				"aria-label": view.headline,
+				"aria-label": t("panel.title"),
 				"aria-busy": refreshing,
 				tabIndex: -1,
 				style: {
@@ -761,6 +980,10 @@ window.__ModuleLoader__.load({
 							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RefreshIcon, {}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t(refreshing ? "balance.refreshing" : "balance.refresh") })]
 						})]
 					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(PeakSection, {
+						view: peak,
+						t
+					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SessionSection, {
 						view: sessionView,
 						t
@@ -770,6 +993,16 @@ window.__ModuleLoader__.load({
 		}
 		// ollama-quota/src/client/chip.tsx
 		/**
+		* The composer chip: remaining Ollama Cloud credit, ambient on the dock.
+		*
+		* Clicking it opens {@link BalancePanel} above the chip; the panel carries the
+		* credit bar, the full breakdown, and this Session's Ollama-only spend.
+		*
+		* @module @local/ollama-quota/client/chip
+		*/
+		/** A clock boundary is the only thing that changes the peak reading; half a minute is plenty. */
+		const TICK_MS = 3e4;
+		/**
 		* Remaining Ollama Cloud credit, ambient on the composer's dock.
 		* @param props - slot shares, the two readers, and the translate function.
 		* @returns the chip and, while open, the portalled card.
@@ -777,6 +1010,16 @@ window.__ModuleLoader__.load({
 		function BalanceChip({ t, readBalance, readSessionUsage, sessionId }) {
 			const { snapshot, refreshing, refresh } = useBalance(readBalance);
 			const view = describeBalance(snapshot, t);
+			const [now, setNow] = (0, react.useState)(() => Date.now());
+			(0, react.useEffect)(() => {
+				const timer = setInterval(() => {
+					setNow(Date.now());
+				}, TICK_MS);
+				return () => {
+					clearInterval(timer);
+				};
+			}, []);
+			const peak = describePeak(now, t);
 			const panel = usePanel();
 			const session = useSessionUsage(readSessionUsage, sessionId, panel.open);
 			const sessionView = sessionId === "" ? {
@@ -790,17 +1033,36 @@ window.__ModuleLoader__.load({
 				className: "oq-chip",
 				"data-tone": view.tone,
 				"data-ollama-balance": view.tone,
+				"data-ollama-offpeak": peak.peak ? "peak" : "off-peak",
 				"aria-haspopup": "dialog",
 				"aria-expanded": panel.open,
-				"aria-label": `${view.headline}: ${view.fullLabel}`,
-				title: view.fullLabel,
+				"aria-label": `${view.headline}: ${view.fullLabel} · ${peak.label}`,
+				title: `${view.fullLabel} · ${peak.label}`,
 				onClick: panel.toggle,
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(CoinIcon, {}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-					className: "oq-label",
-					children: view.label
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(CoinIcon, {}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					className: "oq-reading",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "oq-label",
+						children: view.label
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+						className: "oq-peak",
+						"data-peak": peak.peak ? "peak" : "offPeak",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "oq-sep",
+								children: " · "
+							}),
+							peak.stateLabel,
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "oq-peak-remaining",
+								children: ` · ${peak.remaining}`
+							})
+						]
+					})]
 				})]
 			}), panel.open && panel.placement !== null ? (0, react_dom.createPortal)(/* @__PURE__ */ (0, react_jsx_runtime.jsx)(BalancePanel, {
 				view,
+				peak,
 				sessionView,
 				placement: panel.placement,
 				panelRef: panel.panelRef,
@@ -829,6 +1091,7 @@ window.__ModuleLoader__.load({
 			"balance.label": "{remaining}/{allowance}",
 			"balance.percent": "セッション {session}% / 週 {weekly}%",
 			"balance.title": "Ollama Cloud 残高",
+			"panel.title": "Ollama Cloud 残高とオフピーク時間",
 			"balance.titleUnconfigured": "Ollama Cloud の残高は取得できません",
 			"balance.titleError": "Ollama Cloud の残高を取得できませんでした",
 			"balance.envNote": "APIキーを環境変数 {env} に設定すると表示されます。",
@@ -842,6 +1105,24 @@ window.__ModuleLoader__.load({
 			"balance.refresh": "更新",
 			"balance.refreshing": "更新中…",
 			"balance.retryAfter": "{seconds} 秒後に再試行してください。",
+			"peak.title": "オフピーク時間",
+			"peak.label": "ピーク · {remaining}",
+			"offPeak.label": "オフピーク · {remaining}",
+			"peak.chip.peak": "ピーク",
+			"peak.chip.offPeak": "オフピーク",
+			"peak.now": "現在",
+			"peak.state.peak": "ピークタイム",
+			"peak.state.offPeak": "オフピークタイム",
+			"peak.window": "ピーク時間",
+			"peak.windowValue": "月〜金 12:00–18:00 UTC（UTC の週末は終日オフピーク）",
+			"peak.next": "次の切替",
+			"peak.nextToOffPeak": "18:00 UTC にオフピークへ",
+			"peak.nextToPeak": "12:00 UTC にピークへ",
+			"peak.remaining": "あと {remaining}",
+			"peak.localClockLabel": "現地時刻",
+			"duration.minutes": "{minutes}分",
+			"duration.hours": "{hours}時間{minutes}分",
+			"duration.days": "{days}日{hours}時間",
 			"session.title": "このセッション",
 			"session.loading": "セッション消費を読み込み中…",
 			"session.missing": "このセッションの利用情報を取得できませんでした。",
@@ -876,6 +1157,7 @@ window.__ModuleLoader__.load({
 			"balance.label": "{remaining}/{allowance}",
 			"balance.percent": "session {session}% / week {weekly}%",
 			"balance.title": "Ollama Cloud balance",
+			"panel.title": "Ollama Cloud balance and off-peak hours",
 			"balance.titleUnconfigured": "Ollama Cloud balance is unavailable",
 			"balance.titleError": "Could not read the Ollama Cloud balance",
 			"balance.envNote": "Set the API key in the {env} environment variable to show it here.",
@@ -889,6 +1171,24 @@ window.__ModuleLoader__.load({
 			"balance.refresh": "Refresh",
 			"balance.refreshing": "Refreshing…",
 			"balance.retryAfter": "Try again in {seconds} seconds.",
+			"peak.title": "Off-peak hours",
+			"peak.label": "Peak · {remaining}",
+			"offPeak.label": "Off-peak · {remaining}",
+			"peak.chip.peak": "Peak",
+			"peak.chip.offPeak": "Off-peak",
+			"peak.now": "Now",
+			"peak.state.peak": "Peak time",
+			"peak.state.offPeak": "Off-peak time",
+			"peak.window": "Peak hours",
+			"peak.windowValue": "Mon–Fri 12:00–18:00 UTC (the UTC weekend is off-peak all day)",
+			"peak.next": "Next change",
+			"peak.nextToOffPeak": "off-peak at 18:00 UTC",
+			"peak.nextToPeak": "peak at 12:00 UTC",
+			"peak.remaining": "in {remaining}",
+			"peak.localClockLabel": "Local time",
+			"duration.minutes": "{minutes}m",
+			"duration.hours": "{hours}h{minutes}m",
+			"duration.days": "{days}d {hours}h",
 			"session.title": "This session",
 			"session.loading": "Loading session spend…",
 			"session.missing": "Could not read this session’s usage.",
@@ -955,7 +1255,16 @@ window.__ModuleLoader__.load({
 .oq-chip[data-tone='warn'] { color: var(--dsw-alias-state-warn-primary); }
 .oq-chip[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
 .oq-chip[data-tone='muted'] { color: var(--dsw-alias-label-secondary); opacity: 0.75; }
-.oq-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.oq-reading { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.oq-peak[data-peak='peak'] { color: var(--dsw-alias-state-warn-primary); }
+.oq-peak[data-peak='offPeak'] { color: var(--dsw-alias-state-success-primary); }
+.oq-sep { color: var(--dsw-alias-label-tertiary); }
+/* The dock only has room for the side name on a phone or a small window; the
+   countdown lives in the card and the button title there. Wider docks keep it
+   at a glance. */
+@media (max-width: 600px) {
+  .oq-peak-remaining { display: none; }
+}
 .oq-panel {
   position: fixed;
   z-index: 1100;
@@ -1038,6 +1347,7 @@ window.__ModuleLoader__.load({
 .oq-rows dt, .oq-rows dd { min-width: 0; margin: 0; }
 .oq-rows dd { color: var(--dsw-alias-label-secondary); text-align: right; font-variant-numeric: tabular-nums; }
 .oq-note { margin: 8px 0 0; color: var(--dsw-alias-label-tertiary); }
+.oq-peak-section,
 .oq-session {
   box-sizing: border-box;
   margin-top: 10px;
@@ -1048,6 +1358,9 @@ window.__ModuleLoader__.load({
    height while it is loading so the card does not grow under the pointer. */
 .oq-session[data-ollama-session='loading'] { min-height: 260px; }
 .oq-session-head { display: flex; align-items: baseline; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
+.oq-peak-head { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-primary); font-weight: 500; }
+.oq-peak-head svg { width: 15px; height: 15px; flex: none; color: var(--dsw-alias-label-tertiary); }
+.oq-peak-reading { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary); white-space: nowrap; }
 .oq-rows-plain { margin-top: 6px; padding-top: 0; border-top: 0; }
 ${COMPOSER_DOCK_WRAP_CSS}`;
 		/**

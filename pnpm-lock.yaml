@@ -104,8 +104,6 @@ importers:
 
   model-favorites: {}
 
-  ollama-offpeak: {}
-
   ollama-quota: {}
 
   opencode-go-quota: {}

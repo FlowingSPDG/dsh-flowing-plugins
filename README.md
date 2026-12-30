@@ -1,6 +1,6 @@
 # dsh-flowing-plugins
 
-Six small [DeepSeek Harness](https://github.com/deepseek-ai) (DSH) Web UI
+Five small [DeepSeek Harness](https://github.com/deepseek-ai) (DSH) Web UI
 plugins for the composer. Each is a self-contained bundle — a Host half, a
 browser half, Plugin Manager metadata, an icon — written in TypeScript with its
 built bundles committed, so installing one runs no build and pulls no runtime
@@ -19,15 +19,15 @@ has a browser half.
 |---|---|
 | [`provider-visibility/`](provider-visibility) | `Provider · Model` in the composer's model selector, and the provider/model that served each finished turn. Fireworks account prefixes are removed from displayed model names. |
 | [`model-favorites/`](model-favorites) | A ★ chip beside the model selector: star models and providers, search, and pick from favorites. |
-| [`ollama-quota/`](ollama-quota) | Ollama Cloud credit left, and this Session's estimated Ollama spend. |
-| [`ollama-offpeak/`](ollama-offpeak) | Whether Ollama Cloud bills at the peak or off-peak rate right now, and the time left. |
+| [`ollama-quota/`](ollama-quota) | Ollama Cloud credit left, whether billing is currently peak or off-peak with the time left, and this Session's estimated Ollama spend. |
 | [`fireworks-nexus-quota/`](fireworks-nexus-quota) | Fireworks Nexus plan usage (monthly and 5-hour), this month's actual spend and savings, and this Session's estimated Fireworks spend. |
 | [`opencode-go-quota/`](opencode-go-quota) | OpenCode Go usage (5-hour / weekly / monthly), this Session's spend, and a free-model watch. |
 | [`antigravity/`](antigravity) | `antigravity` and `antigravity_agent`: hand a task to `agy`, name the model and thinking level per call, continue the live conversation, or delegate through the subagent seam. |
 | [`irodori-tts/`](irodori-tts) | A local Irodori-TTS provider for the read-aloud service; needs the external Python service. |
 
-The four quota chips sit in `conversation.composer.dock` and open a card above
-themselves; `provider-visibility` labels shipped seats in place;
+The three quota chips sit in `conversation.composer.dock` and open a card above
+themselves. Ollama's balance and off-peak readings share one chip, so its card
+carries both. `provider-visibility` labels shipped seats in place;
 `model-favorites` takes `conversation.input.activity`, right after the model
 selector. Copy is Japanese and English.
 
@@ -36,7 +36,11 @@ keeps its reading whole, so on a phone the five dock entries are wider than the
 composer and the page scrolls sideways. Every dock bundle therefore carries one
 shared rule ([`shared/composer-dock.ts`](shared/composer-dock.ts)) that lets the
 row wrap: readings stay intact, the page keeps its width, and a viewport wide
-enough for one row is unchanged.
+enough for one row is unchanged. At 600px and below that rule also tightens the
+dock's density — the Host's two statistics pills get a smaller font, icon, and
+padding, and the local chips get smaller gaps and padding — so the long
+statistics readings pair on the first row and the chips sit on the second
+instead of wrapping onto a third line. No reading is cut off.
 
 ## Install
 
@@ -62,10 +66,10 @@ dsh plugin --profile web add github:FlowingSPDG/dsh-flowing-plugins/ollama-quota
 
 or paste `github:FlowingSPDG/dsh-flowing-plugins/ollama-quota` into the same
 dialog. The CLI only adds the dependency, so switch the bundle on under
-**Plugins** afterwards; the dialog's **Enable now** does that for you. All eight:
+**Plugins** afterwards; the dialog's **Enable now** does that for you. All seven:
 
 ```sh
-for p in provider-visibility model-favorites ollama-quota ollama-offpeak fireworks-nexus-quota opencode-go-quota antigravity irodori-tts; do
+for p in provider-visibility model-favorites ollama-quota fireworks-nexus-quota opencode-go-quota antigravity irodori-tts; do
   dsh plugin --profile web add "github:FlowingSPDG/dsh-flowing-plugins/$p"
 done
 ```
@@ -132,13 +136,24 @@ one.
 
 ## `ollama-quota`
 
-Remaining credit (`$50.29`); the chip keeps that one number so a crowded dock
-cannot clip it, and the open 352px card adds the allowance, credit bar, period,
-reading time, a **Refresh** action, and this Session's Ollama-only requests,
-tokens, models and estimated USD. The Session block is prefetched and its
-loading footprint reserved, so the card opens at its final size instead of
+Remaining credit and the current Ollama Cloud billing side share one chip:
+`$50.29 · オフピーク` on a phone, with the time left appended on a dock wide
+enough for it. The open 352px card keeps the allowance, credit bar, period,
+reading time, a **Refresh** action, an off-peak section (current side, peak
+window, next change and its local time), and this Session's Ollama-only
+requests, tokens, models and estimated USD. The Session block is prefetched and
+its loading footprint reserved, so the card opens at its final size instead of
 growing after the first frame. A failed refresh keeps the last reading and
 marks it stale; an unconfigured key shows `Ollama 未設定` / `Ollama not set up`.
+
+Peak is weekdays 12:00–18:00 UTC; everything else, weekends included, is
+off-peak. The clock reads the browser's UTC wall clock, so it needs no network
+or configuration. If Ollama Cloud changes the schedule, update
+`PEAK_START_MINUTES` / `PEAK_END_MINUTES` in
+[`ollama-quota/src/peak.ts`](ollama-quota/src/peak.ts).
+
+> `ollama-offpeak` was folded into this package in 1.3.0. Remove the old
+> `ollama-offpeak` plugin if it is still installed; its separate chip is gone.
 
 The key never reaches the browser: the Host resolves it per call and serves
 `GET api/ollama-quota/balance` and `session?sessionId=…` below the authenticated
@@ -156,16 +171,6 @@ The key never reaches the browser: the Host resolves it per call and serves
 The built-in table mirrors `https://ollama.com/pricing`, peak/off-peak rows
 included; override a row in your profile. Set the key through the credential
 store or `OLLAMA_CLOUD_API_KEY` in the launching environment.
-
-## `ollama-offpeak`
-
-The current side and the time left — `ピーク · 1時間23分` / `Peak · 1h23m` — with
-the window, the next change and that change in local time in a 352px card that
-keeps its place while the transcript scrolls. Peak is weekdays 12:00–18:00 UTC;
-everything else, weekends included, is off-peak. No network, no configuration.
-
-> If Ollama Cloud changes the schedule, update `PEAK_START_MINUTES` /
-> `PEAK_END_MINUTES` in [`ollama-offpeak/src/peak.ts`](ollama-offpeak/src/peak.ts).
 
 ## `fireworks-nexus-quota`
 

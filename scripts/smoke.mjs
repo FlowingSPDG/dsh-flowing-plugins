@@ -15,7 +15,6 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 
 const PACKAGES = [
   '@local/provider-visibility',
-  '@local/ollama-offpeak',
   '@local/model-favorites',
   '@local/ollama-quota',
   '@local/fireworks-nexus-quota',
@@ -128,7 +127,6 @@ for (const name of PACKAGES) {
 
 const HOSTS = [
   { dir: 'provider-visibility', routes: [] },
-  { dir: 'ollama-offpeak', routes: [] },
   { dir: 'model-favorites', routes: ['/model-favorites/state'] },
   {
     dir: 'ollama-quota',

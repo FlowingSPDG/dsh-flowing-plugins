@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Ollama Cloud Quota",
-    "description": "Shows the remaining Ollama Cloud credit and this Session's estimated credit spend on the composer's stats row."
+    "title": "Ollama Cloud Balance & Off-Peak",
+    "description": "Shows the remaining Ollama Cloud credit, this Session's estimated spend, and whether billing is currently peak or off-peak — with the time left — in one composer chip."
   }
 }

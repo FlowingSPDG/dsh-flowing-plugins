@@ -1,12 +1,12 @@
 /**
- * Pure clock helpers behind the Ollama Cloud off-peak chip.
+ * Pure clock helpers behind the Ollama Cloud off-peak reading.
  *
  * They live outside the client entry so `node --test` can exercise them
  * without a browser: no React, no DOM, no locale service. Every read goes
  * through the UTC accessors, so the answer is the same in every time zone —
  * the published window is a UTC one, not a local one.
  *
- * @module @local/ollama-offpeak/peak
+ * @module @local/ollama-quota/peak
  */
 
 /** Published peak window start (UTC minutes): 12:00, inclusive. */
@@ -70,7 +70,7 @@ export function peakState(now: number): PeakState {
     return { peak, nextAt: candidate, remainingMs: Math.max(0, candidate - now) }
   }
 
-  // Unreachable for a valid instant; keep the chip honest rather than blank.
+  // Unreachable for a valid instant; keep the reading honest rather than blank.
   return { peak, nextAt: now, remainingMs: 0 }
 }
 

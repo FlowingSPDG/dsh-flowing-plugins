@@ -14,6 +14,7 @@ import type { ReactNode, RefObject } from 'react'
 import type { BalanceView, DescribeRow, SessionView } from './describe.ts'
 import type { QuotaTranslate } from './describe.ts'
 import type { PanelPlacement } from './hooks.ts'
+import type { PeakView } from './peak.ts'
 
 /** The footer's refresh glyph. */
 function RefreshIcon(): ReactNode {
@@ -42,6 +43,17 @@ export function CoinIcon(): ReactNode {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  )
+}
+
+/** Clock glyph: a dial with the current half filled. */
+function ClockIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden={true}>
+      <circle cx={8} cy={8} r={6.4} stroke="currentColor" strokeWidth={1.3} />
+      <path d="M8 8 V4.4" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round" />
+      <path d="M8 8 L10.7 9.7" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round" />
     </svg>
   )
 }
@@ -89,12 +101,35 @@ function SessionSection({ view, t }: { view: SessionView; t: QuotaTranslate }): 
 }
 
 /**
+ * The card's off-peak block: current side, peak window, next change, and the
+ * local clock for that change.
+ * @param props - the described peak view and the translate function.
+ * @returns the section.
+ */
+function PeakSection({ view, t }: { view: PeakView; t: QuotaTranslate }): ReactNode {
+  return (
+    <section
+      className="oq-peak-section"
+      data-ollama-peak={view.peak ? 'peak' : 'off-peak'}
+    >
+      <div className="oq-peak-head">
+        <ClockIcon />
+        <span className="oq-panel-title">{view.title}</span>
+        <span className="oq-peak-reading">{view.label}</span>
+      </div>
+      <RowList rows={view.rows} prefix="peak" className="oq-rows oq-rows-plain" />
+    </section>
+  )
+}
+
+/**
  * The opened card body. The chip portals it into `document.body`.
- * @param props - balance view, session view, placement, card ref, translate function.
+ * @param props - balance view, peak view, session view, placement, card ref, translate function.
  * @returns the card.
  */
-export function BalancePanel({ view, sessionView, placement, panelRef, refreshing, onRefresh, t }: {
+export function BalancePanel({ view, peak, sessionView, placement, panelRef, refreshing, onRefresh, t }: {
   view: BalanceView
+  peak: PeakView
   sessionView: SessionView
   placement: PanelPlacement
   panelRef: RefObject<HTMLDivElement | null>
@@ -110,7 +145,7 @@ export function BalancePanel({ view, sessionView, placement, panelRef, refreshin
       className="oq-panel"
       role="dialog"
       aria-modal={false}
-      aria-label={view.headline}
+      aria-label={t('panel.title')}
       aria-busy={refreshing}
       tabIndex={-1}
       style={{
@@ -154,6 +189,7 @@ export function BalancePanel({ view, sessionView, placement, panelRef, refreshin
           <span>{t(refreshing ? 'balance.refreshing' : 'balance.refresh')}</span>
         </button>
       </div>
+      <PeakSection view={peak} t={t} />
       <SessionSection view={sessionView} t={t} />
     </div>
   )

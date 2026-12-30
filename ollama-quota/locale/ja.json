@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Ollama Cloud 残高",
-    "description": "Ollama Cloud の残りクレジットと、このセッションで消費したクレジット（推定）を入力欄下の統計行に表示します。"
+    "title": "Ollama Cloud 残高・オフピーク",
+    "description": "Ollama Cloud の残りクレジット、このセッションで消費したクレジット（推定）、現在のピーク／オフピークと切り替わりまでの残り時間を、入力欄下の1つのチップにまとめて表示します。"
   }
 }

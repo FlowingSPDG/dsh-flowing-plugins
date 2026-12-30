@@ -1,6 +1,5 @@
 packages:
   - provider-visibility
-  - ollama-offpeak
   - ollama-quota
   - fireworks-nexus-quota
   - irodori-tts
